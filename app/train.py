@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import joblib
+import mlflow
+import mlflow.xgboost
 from sklearn.metrics import average_precision_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from synccfd import DatasetGenerator
@@ -30,7 +33,7 @@ def generate_transactions(n_customers: int = 500, n_terminals: int = 750, days: 
     return transactions
 
 
-def train_model(transactions, model_path: str | Path) -> dict[str, float | int]:
+def train_model(transactions, model_path: str | Path, simulation_params: dict | None = None) -> dict[str, float | int]:
     """Train and persist an XGBoost classifier; return held-out quality metadata."""
     model_path = Path(model_path)
     features = dataframe_to_features(transactions)
@@ -56,6 +59,15 @@ def train_model(transactions, model_path: str | Path) -> dict[str, float | int]:
     model_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": model, "feature_columns": FEATURE_COLUMNS, "metrics": metrics}, model_path)
     model_path.with_suffix(".metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    mlflow.set_experiment("modelguard-fraud")
+    with mlflow.start_run():
+        if os.getenv("GIT_COMMIT"):
+            mlflow.set_tag("git_commit", os.environ["GIT_COMMIT"])
+        mlflow.log_params({**model.get_params(), **(simulation_params or {})})
+        mlflow.log_metrics(metrics)
+        mlflow.log_artifact(str(model_path), artifact_path="serving")
+        mlflow.log_artifact(str(model_path.with_suffix(".metrics.json")), artifact_path="serving")
+        mlflow.xgboost.log_model(model, name="model", registered_model_name="modelguard-fraud")
     return metrics
 
 
@@ -67,7 +79,10 @@ def main() -> None:
     parser.add_argument("--days", type=int, default=45)
     arguments = parser.parse_args()
     transactions = generate_transactions(arguments.customers, arguments.terminals, arguments.days)
-    metrics = train_model(transactions, arguments.model_path)
+    metrics = train_model(transactions, arguments.model_path, {
+        "simulation_customers": arguments.customers, "simulation_terminals": arguments.terminals,
+        "simulation_days": arguments.days, "simulation_seed": 42,
+    })
     print(json.dumps(metrics, indent=2))
 
 

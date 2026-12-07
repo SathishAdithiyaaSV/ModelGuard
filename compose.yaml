@@ -1,0 +1,32 @@
+services:
+  mlflow:
+    image: modelguard:mlops
+    build: .
+    container_name: modelguard-mlflow
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - mlflow-data:/mlflow
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --backend-store-uri
+      - sqlite:////mlflow/mlflow.db
+      - --artifacts-destination
+      - /mlflow/artifacts
+      - --allowed-hosts
+      - "modelguard-mlflow:5000,localhost:5000,127.0.0.1:5000"
+    networks:
+      - mlops
+
+volumes:
+  mlflow-data:
+
+networks:
+  mlops:
+    name: modelguard-mlops
