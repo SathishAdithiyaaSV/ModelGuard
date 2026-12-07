@@ -1,0 +1,13 @@
+---
+- name: Apply ModelGuard namespace
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/namespace.yaml"]
+  register: namespace_result
+  changed_when: "'created' in namespace_result.stdout or 'configured' in namespace_result.stdout"
+
+- name: Apply ModelGuard Services and stable rollout
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/{{ item }}"]
+  loop: [services.yaml, rollout.yaml]
+  register: modelguard_result
+  changed_when: "'created' in modelguard_result.stdout or 'configured' in modelguard_result.stdout"

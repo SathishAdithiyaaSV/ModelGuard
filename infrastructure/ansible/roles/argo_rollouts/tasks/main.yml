@@ -1,0 +1,32 @@
+---
+- name: Ensure Argo Rollouts namespace exists
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, -]
+    stdin: '{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"argo-rollouts"}}'
+  register: argo_namespace
+  changed_when: "'created' in argo_namespace.stdout or 'configured' in argo_namespace.stdout"
+
+- name: Install the pinned Argo Rollouts controller
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --context
+      - "{{ kubectl_context }}"
+      - apply
+      - -n
+      - argo-rollouts
+      - --server-side
+      - -f
+      - "https://github.com/argoproj/argo-rollouts/releases/download/{{ argo_rollouts_version }}/install.yaml"
+  register: argo_install
+  changed_when: "'serverside-applied' in argo_install.stdout"
+
+- name: Wait for the Rollout resource definition
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", wait, --for=condition=Established, crd/rollouts.argoproj.io, --timeout=120s]
+  changed_when: false
+
+- name: Wait for Argo Rollouts controller
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", -n, argo-rollouts, rollout, status, deployment/argo-rollouts, --timeout=240s]
+  changed_when: false

@@ -1,0 +1,3 @@
+# Build with: docker build -f Dockerfile.release --build-context model=artifacts -t modelguard:stable .
+FROM modelguard:mlops
+COPY --from=model fraud_model.joblib /app/artifacts/fraud_model.joblib
