@@ -1,0 +1,75 @@
+"""Generate SynCCFD data and train the fraud-scoring XGBoost model."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import joblib
+from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.model_selection import train_test_split
+from synccfd import DatasetGenerator
+from synccfd.simulator.config import FraudConfig
+from xgboost import XGBClassifier
+
+from app.features import FEATURE_COLUMNS, dataframe_to_features
+
+
+def generate_transactions(n_customers: int = 500, n_terminals: int = 750, days: int = 45, random_state: int = 42):
+    """Generate reproducible labeled transactions with all five fraud scenarios."""
+    generator = DatasetGenerator(
+        n_customers=n_customers,
+        n_terminals=n_terminals,
+        nb_days=days,
+        start_date="2025-01-01",
+        random_state=random_state,
+        fraud=FraudConfig.realistic(),
+    )
+    _, _, transactions = generator.generate()
+    return transactions
+
+
+def train_model(transactions, model_path: str | Path) -> dict[str, float | int]:
+    """Train and persist an XGBoost classifier; return held-out quality metadata."""
+    model_path = Path(model_path)
+    features = dataframe_to_features(transactions)
+    target = transactions["TX_FRAUD"].astype(int)
+    if target.nunique() < 2:
+        raise ValueError("Generated data has one class; increase simulation size or fraud rate.")
+    x_train, x_test, y_train, y_test = train_test_split(
+        features, target, test_size=0.25, random_state=42, stratify=target
+    )
+    positives, negatives = int(y_train.sum()), int((y_train == 0).sum())
+    model = XGBClassifier(
+        n_estimators=120, max_depth=5, learning_rate=0.08, subsample=0.85,
+        colsample_bytree=0.9, eval_metric="logloss", random_state=42,
+        scale_pos_weight=negatives / max(positives, 1), n_jobs=1,
+    )
+    model.fit(x_train, y_train)
+    probabilities = model.predict_proba(x_test)[:, 1]
+    metrics = {
+        "rows": int(len(transactions)), "fraud_rows": int(target.sum()),
+        "roc_auc": float(roc_auc_score(y_test, probabilities)),
+        "average_precision": float(average_precision_score(y_test, probabilities)),
+    }
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump({"model": model, "feature_columns": FEATURE_COLUMNS, "metrics": metrics}, model_path)
+    model_path.with_suffix(".metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    return metrics
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate SynCCFD data and train XGBoost.")
+    parser.add_argument("--model-path", default="artifacts/fraud_model.joblib")
+    parser.add_argument("--customers", type=int, default=500)
+    parser.add_argument("--terminals", type=int, default=750)
+    parser.add_argument("--days", type=int, default=45)
+    arguments = parser.parse_args()
+    transactions = generate_transactions(arguments.customers, arguments.terminals, arguments.days)
+    metrics = train_model(transactions, arguments.model_path)
+    print(json.dumps(metrics, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+__pycache__/
+.pytest_cache/
+*.py[cod]
+
+# Local documents and generated model artifacts
+*.pdf
+artifacts/
+
+# Local environments and tool caches
+.venv/
+venv/
+.env
+.env.*
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
