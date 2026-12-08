@@ -18,6 +18,11 @@ spec:
         - name: modelguard
           image: modelguard:stable
           imagePullPolicy: IfNotPresent
+          env:
+            - name: MODEL_VERSION
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.labels['rollouts-pod-template-hash']
           ports:
             - containerPort: 8000
           readinessProbe:

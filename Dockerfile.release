@@ -1,3 +1,5 @@
 # Build with: docker build -f Dockerfile.release --build-context model=artifacts -t modelguard:stable .
 FROM modelguard:mlops
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
 COPY --from=model fraud_model.joblib /app/artifacts/fraud_model.joblib

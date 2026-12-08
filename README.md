@@ -102,7 +102,7 @@ Prerequisites: Docker, Minikube, kubectl, Ansible, a trained `artifacts/fraud_mo
 ```bash
 minikube start -p modelguard --driver=docker --memory=3500 --cpus=2
 docker build -t modelguard:mlops .
-docker build -f Dockerfile.release --build-context model=artifacts -t modelguard:stable .
+docker build -f Dockerfile.release --build-context model=artifacts --build-arg GIT_SHA="$(git rev-parse HEAD)" -t modelguard:stable .
 docker tag modelguard:stable modelguard:canary
 docker image save modelguard:stable modelguard:canary | docker exec -i modelguard ctr -n k8s.io images import -
 ansible-playbook -i localhost, infrastructure/ansible/site.yml
@@ -132,3 +132,23 @@ sudo systemctl stop jenkins
 ```
 
 To resume, start Jenkins, MLflow and Minikube as described above. `docker compose stop` preserves the MLflow volume, and `minikube stop` preserves the cluster and its rollout state. Avoid `docker compose down -v` if you want to keep MLflow runs and registered models.
+
+## Release safety and monitoring work in progress
+
+Training rejects a candidate before registration when the held-out fraud count is below `MIN_TEST_FRAUDS` (default 5), ROC AUC below `MIN_ROC_AUC` (0.80), or average precision below `MIN_AVERAGE_PRECISION` (0.05). Each accepted model also saves training features to `artifacts/fraud_model.baseline.csv`. These thresholds are illustrative and should be calibrated against a representative, time-based evaluation before use.
+
+The API exposes Prometheus `/metrics` and emits JSON prediction events with model revision, git SHA, score, decision, and derived features. The rollout injects the revision as `MODEL_VERSION`; pass `GIT_SHA` when building a release. These features can include transaction-related information: protect and retain logs appropriately. Existing pods do not acquire changes until a new image is built and deployed.
+
+The Ansible playbook also applies Prometheus, Grafana, and a CPU HPA. It generates a Grafana admin password in a Kubernetes Secret if one does not already exist. On Minikube, enable CPU metrics with `minikube -p modelguard addons enable metrics-server`. Access Grafana using `kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000`; its username is `admin`, and its password can be retrieved from the Kubernetes Secret `modelguard-grafana` with `kubectl --context modelguard -n modelguard get secret modelguard-grafana -o jsonpath='{.data.admin-password}' | base64 -d`. Prometheus is available through `kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090`. Prometheus storage in this demonstration is ephemeral, and dashboards require pods running the new instrumented image.
+
+The standalone judge compares identical API requests to stable and canary endpoints, checks error rate, p95 latency, flag rate and score distribution, and returns exit status 0 for pass, 1 for fail, or 2 when more samples are needed. For example, after port-forwarding the two Services to ports 18081 and 18082:
+
+```bash
+python -m app.traffic --output /tmp/modelguard-requests.jsonl --count 100
+python -m app.judge --stable http://localhost:18081 --canary http://localhost:18082 --input /tmp/modelguard-requests.jsonl
+python -m app.drift --baseline artifacts/fraud_model.baseline.csv --recent /tmp/modelguard-requests.jsonl
+```
+
+`app.traffic` can also send requests with `--url` and simulate amount drift using `--amount-multiplier`. `app.drift` reports distribution changes, with exit status 0 for stable, 1 for drift, or 2 for insufficient samples. The commands use synthetic samples; they do not collect live request data by themselves.
+
+The proposal is not yet fully implemented. In particular, the judge is not connected to Argo Rollouts for automatic promotion or rollback; there is no automated live-data drift-to-retraining loop, release-image publication or deployment in Jenkins, ELK/Vault stack, delivery-metrics exporter, or completed report/demo. The current canary remains manually paused at 50%, not an automatic 10% → 50% → 100% release. GitHub polling is configured, but webhook delivery and end-to-end push-triggered deployment have not been verified. Do not interpret the current scaffold as an automated safe-release system.

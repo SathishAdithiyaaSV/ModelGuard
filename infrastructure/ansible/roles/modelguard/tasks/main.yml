@@ -5,9 +5,23 @@
   register: namespace_result
   changed_when: "'created' in namespace_result.stdout or 'configured' in namespace_result.stdout"
 
+- name: Check for Grafana admin secret
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", -n, modelguard, get, secret, modelguard-grafana]
+  register: grafana_secret
+  changed_when: false
+  failed_when: grafana_secret.rc not in [0, 1]
+
+- name: Create Grafana admin secret if absent
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, -]
+    stdin: "{{ {'apiVersion': 'v1', 'kind': 'Secret', 'metadata': {'name': 'modelguard-grafana', 'namespace': 'modelguard'}, 'type': 'Opaque', 'stringData': {'admin-password': lookup('ansible.builtin.password', '/dev/null length=32 chars=ascii_letters,digits')}} | to_json }}"
+  when: grafana_secret.rc != 0
+  no_log: true
+
 - name: Apply ModelGuard Services and stable rollout
   ansible.builtin.command:
     argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/{{ item }}"]
-  loop: [services.yaml, rollout.yaml]
+  loop: [services.yaml, rollout.yaml, monitoring.yaml, hpa.yaml, grafana.yaml]
   register: modelguard_result
   changed_when: "'created' in modelguard_result.stdout or 'configured' in modelguard_result.stdout"

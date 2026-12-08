@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 
@@ -53,12 +54,15 @@ def train_model(transactions, model_path: str | Path, simulation_params: dict | 
     probabilities = model.predict_proba(x_test)[:, 1]
     metrics = {
         "rows": int(len(transactions)), "fraud_rows": int(target.sum()),
+        "test_fraud_rows": int(y_test.sum()),
         "roc_auc": float(roc_auc_score(y_test, probabilities)),
         "average_precision": float(average_precision_score(y_test, probabilities)),
     }
+    gate_model(metrics)
     model_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({"model": model, "feature_columns": FEATURE_COLUMNS, "metrics": metrics}, model_path)
     model_path.with_suffix(".metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    x_train.to_csv(model_path.with_suffix(".baseline.csv"), index=False)
     mlflow.set_experiment("modelguard-fraud")
     with mlflow.start_run():
         if os.getenv("GIT_COMMIT"):
@@ -67,8 +71,20 @@ def train_model(transactions, model_path: str | Path, simulation_params: dict | 
         mlflow.log_metrics(metrics)
         mlflow.log_artifact(str(model_path), artifact_path="serving")
         mlflow.log_artifact(str(model_path.with_suffix(".metrics.json")), artifact_path="serving")
+        mlflow.log_artifact(str(model_path.with_suffix(".baseline.csv")), artifact_path="serving")
         mlflow.xgboost.log_model(model, name="model", registered_model_name="modelguard-fraud")
     return metrics
+
+
+def gate_model(metrics: dict) -> None:
+    """Reject models with insufficient held-out frauds or poor offline scores."""
+    min_frauds = int(os.getenv("MIN_TEST_FRAUDS", "5"))
+    min_auc = float(os.getenv("MIN_ROC_AUC", "0.80"))
+    min_ap = float(os.getenv("MIN_AVERAGE_PRECISION", "0.05"))
+    if (not all(math.isfinite(float(metrics[key])) for key in ("test_fraud_rows", "roc_auc", "average_precision"))
+            or metrics["test_fraud_rows"] < min_frauds or metrics["roc_auc"] < min_auc
+            or metrics["average_precision"] < min_ap):
+        raise ValueError(f"Offline model gate failed: {metrics}; required test_fraud_rows >= {min_frauds}, roc_auc >= {min_auc}, average_precision >= {min_ap}")
 
 
 def main() -> None:

@@ -46,3 +46,12 @@ def test_prediction_rejects_invalid_transaction_type():
     with client() as test_client:
         response = test_client.post("/predict", json={**PAYLOAD, "tx_type": "ATM"})
     assert response.status_code == 422
+
+
+def test_prediction_records_prometheus_metrics():
+    with client() as test_client:
+        test_client.post("/predict", json=PAYLOAD)
+        metrics = test_client.get("/metrics")
+    assert metrics.status_code == 200
+    assert 'modelguard_decisions_total{decision="flag"}' in metrics.text
+    assert 'modelguard_requests_total{status="200"}' in metrics.text

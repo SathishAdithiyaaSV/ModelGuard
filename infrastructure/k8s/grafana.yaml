@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: modelguard-grafana-provisioning
+  namespace: modelguard
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Prometheus
+        uid: prometheus
+        type: prometheus
+        access: proxy
+        url: http://modelguard-prometheus:9090
+        isDefault: true
+        editable: false
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: ModelGuard
+        type: file
+        options:
+          path: /var/lib/grafana/dashboards
+  modelguard.json: |
+    {"uid":"modelguard","title":"ModelGuard serving","schemaVersion":39,"version":1,"refresh":"10s","panels":[
+      {"id":1,"type":"timeseries","title":"Prediction requests per second","gridPos":{"x":0,"y":0,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"sum by (revision) (rate(modelguard_requests_total[5m]))"}]},
+      {"id":2,"type":"timeseries","title":"Prediction p95 latency (seconds)","gridPos":{"x":12,"y":0,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"histogram_quantile(0.95, sum by (le, revision) (rate(modelguard_request_duration_seconds_bucket[5m])))"}]},
+      {"id":3,"type":"timeseries","title":"Flag decisions per second","gridPos":{"x":0,"y":8,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"sum by (revision) (rate(modelguard_decisions_total{decision=\"flag\"}[5m]))"}]},
+      {"id":4,"type":"timeseries","title":"Server errors per second","gridPos":{"x":12,"y":8,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"sum by (revision) (rate(modelguard_requests_total{status=~\"5..\"}[5m]))"}]}
+    ]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modelguard-grafana
+  namespace: modelguard
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: modelguard-grafana}
+  template:
+    metadata:
+      labels: {app: modelguard-grafana}
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.1.0
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: modelguard-grafana, key: admin-password}
+          ports:
+            - containerPort: 3000
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml}
+            - {name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
+            - {name: provisioning, mountPath: /var/lib/grafana/dashboards/modelguard.json, subPath: modelguard.json}
+      volumes:
+        - name: provisioning
+          configMap: {name: modelguard-grafana-provisioning}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: modelguard-grafana
+  namespace: modelguard
+spec:
+  selector: {app: modelguard-grafana}
+  ports:
+    - {port: 3000, targetPort: 3000}

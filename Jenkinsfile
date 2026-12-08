@@ -32,6 +32,6 @@ pipeline {
         }
     }
     post {
-        success { archiveArtifacts artifacts: 'artifacts/fraud_model.joblib, artifacts/fraud_model.metrics.json', fingerprint: true }
+        success { archiveArtifacts artifacts: 'artifacts/fraud_model.joblib, artifacts/fraud_model.metrics.json, artifacts/fraud_model.baseline.csv', fingerprint: true }
     }
 }

@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 import os
+import json
+import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import joblib
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import Response
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field, field_validator
 
 from app.features import FEATURE_COLUMNS, transaction_to_features
+
+REQUESTS = Counter("modelguard_requests_total", "Prediction HTTP requests", ["status"])
+LATENCY = Histogram("modelguard_request_duration_seconds", "Prediction request latency")
+SCORES = Histogram("modelguard_fraud_score", "Fraud probability distribution", buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0))
+DECISIONS = Counter("modelguard_decisions_total", "Fraud decisions", ["decision"])
+logger = logging.getLogger("uvicorn.error")
 
 
 class Transaction(BaseModel):
@@ -67,6 +78,26 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="ModelGuard Fraud API", version="0.1.0", lifespan=lifespan)
 
 
+@app.middleware("http")
+async def measure_requests(request: Request, call_next):
+    if request.url.path != "/predict":
+        return await call_next(request)
+    started = time.perf_counter()
+    status = "500"
+    try:
+        response = await call_next(request)
+        status = str(response.status_code)
+        return response
+    finally:
+        REQUESTS.labels(status=status).inc()
+        LATENCY.observe(time.perf_counter() - started)
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -81,4 +112,11 @@ def predict(transaction: Transaction) -> Prediction:
     frame = pd.DataFrame([feature_row], columns=artifact.get("feature_columns", FEATURE_COLUMNS))
     probability = float(artifact["model"].predict_proba(frame)[0, 1])
     threshold = float(os.getenv("FRAUD_THRESHOLD", "0.5"))
+    SCORES.observe(probability)
+    DECISIONS.labels(decision="flag" if probability >= threshold else "allow").inc()
+    logger.info(json.dumps({"event": "prediction", "fraud_probability": probability,
+                            "decision": "flag" if probability >= threshold else "allow",
+                            "features": feature_row,
+                            "model_version": os.getenv("MODEL_VERSION", "unknown"),
+                            "git_sha": os.getenv("GIT_SHA", "unknown")}))
     return Prediction(fraud_probability=probability, is_fraud=probability >= threshold, threshold=threshold)
