@@ -43,7 +43,7 @@ pipeline {
             steps {
                 script { env.MG_STAGE = 'training'; env.MG_TRAIN_STARTED = sh(script: 'date +%s', returnStdout: true).trim() }
                 sh '''mkdir -p "artifacts/${BUILD_NUMBER}"
-                    docker run --rm --memory=768m --memory-swap=768m --network modelguard-mlops -e MLFLOW_TRACKING_URI -e GIT_COMMIT -v "$PWD/artifacts/${BUILD_NUMBER}:/app/artifacts" modelguard:${BUILD_NUMBER} python -m app.train --amount-multiplier "$AMOUNT_MULTIPLIER"'''
+                    docker run --rm --memory=768m --memory-swap=768m --network modelguard-mlops -e MLFLOW_TRACKING_URI -e GIT_COMMIT -v "$PWD/artifacts/${BUILD_NUMBER}:/app/artifacts" modelguard:${BUILD_NUMBER} python -m app.train --amount-multiplier "${AMOUNT_MULTIPLIER:-1.0}"'''
                 script { env.MG_TRAIN_FINISHED = sh(script: 'date +%s', returnStdout: true).trim() }
             }
         }
