@@ -28,6 +28,15 @@ data:
       {"id":3,"type":"timeseries","title":"Flag decisions per second","gridPos":{"x":0,"y":8,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"sum by (revision) (rate(modelguard_decisions_total{decision=\"flag\"}[5m]))"}]},
       {"id":4,"type":"timeseries","title":"Server errors per second","gridPos":{"x":12,"y":8,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"sum by (revision) (rate(modelguard_requests_total{status=~\"5..\"}[5m]))"}]}
     ]}
+  delivery.json: |
+    {"uid":"modelguard-delivery","title":"ModelGuard delivery","schemaVersion":39,"version":1,"refresh":"30s","panels":[
+      {"id":1,"type":"stat","title":"Promotions per day (30d)","gridPos":{"x":0,"y":0,"w":6,"h":6},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"modelguard_delivery_frequency_per_day"}]},
+      {"id":2,"type":"stat","title":"Change failure ratio (known outcomes)","gridPos":{"x":6,"y":0,"w":6,"h":6},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"modelguard_delivery_change_failure_ratio"}]},
+      {"id":3,"type":"stat","title":"Mean commit-to-promotion (s)","gridPos":{"x":12,"y":0,"w":6,"h":6},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"modelguard_delivery_lead_time_seconds_mean"}]},
+      {"id":4,"type":"stat","title":"Mean drift-to-promotion (s)","gridPos":{"x":18,"y":0,"w":6,"h":6},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"modelguard_delivery_adaptation_seconds_mean"}]},
+      {"id":5,"type":"timeseries","title":"Argo rollout phase","gridPos":{"x":0,"y":6,"w":12,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"rollout_info{namespace=\"modelguard\"}"}]},
+      {"id":6,"type":"stat","title":"Unresolved deployment outcomes (30d)","gridPos":{"x":12,"y":6,"w":6,"h":8},"datasource":{"type":"prometheus","uid":"prometheus"},"targets":[{"expr":"modelguard_delivery_unknown_count"}]}
+    ]}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -58,6 +67,7 @@ spec:
             - {name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml}
             - {name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml}
             - {name: provisioning, mountPath: /var/lib/grafana/dashboards/modelguard.json, subPath: modelguard.json}
+            - {name: provisioning, mountPath: /var/lib/grafana/dashboards/delivery.json, subPath: delivery.json}
       volumes:
         - name: provisioning
           configMap: {name: modelguard-grafana-provisioning}

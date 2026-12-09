@@ -83,7 +83,7 @@ Start the existing Jenkins system service with `sudo systemctl start jenkins` an
 3. Start the local MLflow service above and run the job once to register its triggers.
 4. In the GitHub repository settings, add a webhook for push events to `https://<public-jenkins-url>/github-webhook/` with content type `application/json`. Jenkins must be reachable by GitHub. Verify webhook delivery and push a commit to the configured branch.
 
-The Jenkinsfile builds the image, executes unit tests, trains and registers the model, and archives the serving bundle and metrics. It polls GitHub approximately every two minutes as a fallback when a public webhook is unavailable. A failed training or registration fails the build. Jenkins, Docker access and the optional GitHub webhook must be configured externally.
+The Jenkinsfile tests, trains, applies the offline gate, registers the model, builds and pushes a release image, deploys it with Ansible, and waits for Argo's decision. It polls GitHub approximately every two minutes as a fallback when a public webhook is unavailable. Configure Jenkins credentials `modelguard-github` for this private GitHub repository, `dockerhub-creds` for Docker Hub, and `modelguard-kubeconfig` as a secret-file kubeconfig restricted to the ModelGuard rollout, drift CronJob, and Vault port forwarding. `infrastructure/k8s/jenkins-access.yaml` defines the corresponding Kubernetes service account and role. The image repository in the Jenkinsfile is `imt2023030/modelguard`; change it if your Docker Hub repository differs. It is private in this installation; provision the `modelguard-registry` image-pull secret from your registry credentials and attach it to the runtime and drift service accounts. Apply the infrastructure and establish a healthy instrumented stable revision before enabling the deployment stage: the Ansible deployment playbook rejects an unhealthy or uninstrumented rollout.
 
 Alternatively, for a Linux systemd installation with `JENKINS_HOME=/var/lib/jenkins`, install the supplied job configuration and restart Jenkins:
 
@@ -100,7 +100,7 @@ Only do this when creating the job: inspect any existing job before replacing it
 Prerequisites: Docker, Minikube, kubectl, Ansible, a trained `artifacts/fraud_model.joblib`, and enough free disk space for a cluster and images. The playbook installs Argo Rollouts v1.8.3 and applies the namespace, three Services and a Rollout. Use a dedicated cluster: the controller install adds cluster-wide CRDs and RBAC.
 
 ```bash
-minikube start -p modelguard --driver=docker --memory=3500 --cpus=2
+minikube start -p modelguard --driver=docker --memory=6144 --cpus=2
 docker build -t modelguard:mlops .
 docker build -f Dockerfile.release --build-context model=artifacts --build-arg GIT_SHA="$(git rev-parse HEAD)" -t modelguard:stable .
 docker tag modelguard:stable modelguard:canary
@@ -112,12 +112,12 @@ kubectl --context modelguard -n modelguard get rollout modelguard -w
 Wait for the stable rollout to become healthy, then create a canary revision:
 
 ```bash
-kubectl --context modelguard -n modelguard patch rollout modelguard --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"modelguard:canary"}]'
+kubectl --context modelguard -n modelguard patch rollout modelguard --type json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"modelguard:canary"},{"op":"add","path":"/spec/template/metadata/annotations/judgeimage","value":"modelguard:canary"}]'
 kubectl --context modelguard -n modelguard get rollout,rs,pods,svc
 kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80
 ```
 
-The rollout pauses at 50% until manually promoted. The common Service selects both revisions; the stable and canary Services select their respective revisions. Without a traffic manager, the 50% split is approximate and based on pod counts. The example tags use the same trained artifact to demonstrate infrastructure; build a new immutable image containing a different trained artifact for a genuine model release. The playbook applies the stable image in the manifest, so reapplying it during a canary may initiate a rollout back to stable. Promotion and rollback require the optional Argo Rollouts kubectl plugin. Automated analysis and traffic routing are later milestones.
+The rollout targets 10% and 50%, runs an analysis after each step, and reaches 100% only if both analyses pass. Kubernetes Service balancing approximates these weights using pod counts; no service mesh is installed. Each analysis waits for at least 30 new captured requests, replays the same requests to both revisions, and compares errors, p95 latency, flag rate and score distribution. Failure aborts the candidate; if there is insufficient traffic for 30 minutes, the analysis job times out and fails. Shadow requests do not get captured again. At 100% the old revision is scaled down, so there is no separate 100%-traffic stable comparison. The example tags use the same trained artifact; use a different immutable candidate image for a real release. Reapplying the bootstrap playbook during a canary can replace its desired image; use the deployment playbook for subsequent releases.
 
 The image import command above uses the Minikube Docker driver and streams both tags into the cluster's containerd. When restarting an existing cluster, run `minikube start -p modelguard`; the rollout and loaded images persist. Check its state with `kubectl --context modelguard -n modelguard get rollout,rs,pods,svc`. Starting Minikube may change the current kubectl context; commands above select the intended context explicitly.
 
@@ -127,19 +127,21 @@ Stop the local API with Ctrl+C in its terminal and stop any port-forward the sam
 
 ```bash
 minikube stop -p modelguard
-docker compose stop
+docker compose --profile metrics stop
 sudo systemctl stop jenkins
 ```
 
 To resume, start Jenkins, MLflow and Minikube as described above. `docker compose stop` preserves the MLflow volume, and `minikube stop` preserves the cluster and its rollout state. Avoid `docker compose down -v` if you want to keep MLflow runs and registered models.
 
-## Release safety and monitoring work in progress
+## Release safety and monitoring
 
 Training rejects a candidate before registration when the held-out fraud count is below `MIN_TEST_FRAUDS` (default 5), ROC AUC below `MIN_ROC_AUC` (0.80), or average precision below `MIN_AVERAGE_PRECISION` (0.05). Each accepted model also saves training features to `artifacts/fraud_model.baseline.csv`. These thresholds are illustrative and should be calibrated against a representative, time-based evaluation before use.
 
 The API exposes Prometheus `/metrics` and emits JSON prediction events with model revision, git SHA, score, decision, and derived features. The rollout injects the revision as `MODEL_VERSION`; pass `GIT_SHA` when building a release. These features can include transaction-related information: protect and retain logs appropriately. Existing pods do not acquire changes until a new image is built and deployed.
 
-The Ansible playbook also applies Prometheus, Grafana, and a CPU HPA. It generates a Grafana admin password in a Kubernetes Secret if one does not already exist. On Minikube, enable CPU metrics with `minikube -p modelguard addons enable metrics-server`. Access Grafana using `kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000`; its username is `admin`, and its password can be retrieved from the Kubernetes Secret `modelguard-grafana` with `kubectl --context modelguard -n modelguard get secret modelguard-grafana -o jsonpath='{.data.admin-password}' | base64 -d`. Prometheus is available through `kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090`. Prometheus storage in this demonstration is ephemeral, and dashboards require pods running the new instrumented image.
+The Ansible playbook also applies Prometheus, Grafana, ELK, Vault, and a CPU HPA. It generates a Grafana admin password in a Kubernetes Secret if one does not already exist. On Minikube, enable CPU metrics with `minikube -p modelguard addons enable metrics-server`. Access Grafana using `kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000`; its username is `admin`, and its password can be retrieved from the Kubernetes Secret `modelguard-grafana` with `kubectl --context modelguard -n modelguard get secret modelguard-grafana -o jsonpath='{.data.admin-password}' | base64 -d`. Prometheus is available through `kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090`. Prometheus storage in this demonstration is ephemeral, and dashboards require pods running the instrumented image.
+
+Fluent Bit forwards application container logs to Logstash and Elasticsearch. Access Kibana with `kubectl --context modelguard -n modelguard port-forward svc/modelguard-kibana 5601:5601`, then run `python -m app.kibana_setup` to create the ModelGuard data view and dashboard. Elasticsearch's local demo deployment has security disabled and uses explicit disk watermarks; Vault's local demo listener has TLS disabled. Keep these services inside a trusted local cluster, and configure authentication, TLS, backups, retention and access controls before any real use.
 
 The standalone judge compares identical API requests to stable and canary endpoints, checks error rate, p95 latency, flag rate and score distribution, and returns exit status 0 for pass, 1 for fail, or 2 when more samples are needed. For example, after port-forwarding the two Services to ports 18081 and 18082:
 
@@ -149,6 +151,20 @@ python -m app.judge --stable http://localhost:18081 --canary http://localhost:18
 python -m app.drift --baseline artifacts/fraud_model.baseline.csv --recent /tmp/modelguard-requests.jsonl
 ```
 
-`app.traffic` can also send requests with `--url` and simulate amount drift using `--amount-multiplier`. `app.drift` reports distribution changes, with exit status 0 for stable, 1 for drift, or 2 for insufficient samples. The commands use synthetic samples; they do not collect live request data by themselves.
+`app.traffic` can also send requests with `--url` and simulate amount drift using `--amount-multiplier`. `app.drift` reports distribution changes, with exit status 0 for stable, 1 for drift, or 2 for insufficient samples. Instrumented API pods capture up to 5,000 recent requests in a shared SQLite database for the judge and drift job. This design is for the single-node Minikube demo: the RWO volume and SQLite database are not a multi-node capture solution. Captured requests contain transaction data and require access controls and a suitable retention policy.
 
-The proposal is not yet fully implemented. In particular, the judge is not connected to Argo Rollouts for automatic promotion or rollback; there is no automated live-data drift-to-retraining loop, release-image publication or deployment in Jenkins, ELK/Vault stack, delivery-metrics exporter, or completed report/demo. The current canary remains manually paused at 50%, not an automatic 10% → 50% → 100% release. GitHub polling is configured, but webhook delivery and end-to-end push-triggered deployment have not been verified. Do not interpret the current scaffold as an automated safe-release system.
+The drift CronJob starts suspended. After an automated candidate is promoted, Jenkins updates its image and unsuspends it. It checks the last hour of requests every five minutes; a drift result queues the same Jenkins job with a one-hour cooldown. Its retraining adaptation adjusts synthetic transaction amounts using the median shift, not delayed real fraud labels; other drift types do not have a corresponding simulator adaptation. Drift checks use amount, channel, and geographic distances; terminal/merchant IDs are nominal and hour/day windows are not compared to the full training period. The Jenkins URL in the `modelguard-runtime` ConfigMap is local to the current Docker network and must be changed on other installations.
+
+## Vault and automated restart
+
+The local Vault is initialized with one unseal share for the demo. Its initial root token and unseal key are stored in the encrypted Jenkins secret-file credential `modelguard-vault-recovery`; back it up securely. The `modelguard-drift` Kubernetes identity may read only `secret/data/modelguard/jenkins` via Vault Kubernetes authentication. The Jenkins API token stored at that path belongs to the `sathish` account and inherits that account's Jenkins permissions; the currently configured token expires on 2027-03-09 and must be rotated. The Vault listener uses HTTP within the local cluster and is not a production secrets configuration.
+
+Vault seals when restarted. `Jenkinsfile.vault` provides a five-minute unseal job using the Jenkins recovery credential and a namespace-scoped Kubernetes credential. Create a Pipeline-from-SCM job from `deploy/jenkins-vault-job.xml` (or configure the repository, GitHub credential and `Jenkinsfile.vault` in Jenkins), then run it once to register its timer. Keep the cluster, Jenkins and Vault recovery credential available. Never commit recovery material or API tokens to Git.
+
+For a fresh Vault, initialize and unseal it interactively, enable KV v2 at `secret/` and Kubernetes auth, configure `kubernetes_host=https://kubernetes.default.svc:443`, install the policy in `infrastructure/vault/modelguard-drift.hcl`, and bind Vault role `modelguard-drift` to Kubernetes service account `modelguard-drift` in namespace `modelguard`. Store the Jenkins `username` and `api_token` in KV v2 path `secret/modelguard/jenkins`. Preserve recovery keys outside Vault; losing them prevents access to its persistent data. Generate a least-privilege Jenkins token where the Jenkins authorization policy supports it.
+
+## Delivery metrics
+
+Jenkins records observed build outcomes and timing data in the `modelguard-releases` MLflow experiment. The exporter reads the most recent 30 days and publishes measured promotion frequency, known change-failure ratio, commit-to-promotion, training and rollout duration, and drift-to-promotion. Unknown outcomes are kept separate, and absent timings are exported as NaN rather than invented. For this Minikube profile start the exporter with `MODELGUARD_METRICS_BIND=192.168.58.1 docker compose --profile metrics up -d --no-build delivery-metrics`; update the bind address and Prometheus target on other hosts. Grafana's `ModelGuard delivery` dashboard displays these series. Older manual tests are not retroactively counted. Detection and restoration timings are reported only when the release watcher observed both timestamps; blast radius and stopped-candidate counts by gate are not yet calculated.
+
+The GitHub push → Docker Hub → deployment → drift-triggered retraining chain and scheduled Vault unseal job still require end-to-end verification from the committed version. GitHub webhook delivery, blast-radius measurement, repeated DORA measurements and the final team report/demo remain outstanding. Argo promotion and rollback were verified on the local cluster; no separate 100%-traffic live comparison exists. Do not treat these demo components as a production fraud system.

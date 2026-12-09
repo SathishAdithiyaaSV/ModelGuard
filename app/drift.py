@@ -6,7 +6,10 @@ import json
 import pandas as pd
 from scipy.stats import ks_2samp
 
-from app.features import FEATURE_COLUMNS, transaction_to_features
+from app.features import transaction_to_features
+
+# IDs are nominal and a short time window has a deliberately narrow hour/day range.
+DRIFT_FEATURES = ["TX_AMOUNT", "TX_TYPE_CNP", "BILL_TERM_DISTANCE_KM", "BILL_SHIPP_DISTANCE_KM"]
 
 
 def compare(baseline: pd.DataFrame, recent: pd.DataFrame, minimum: int = 30,
@@ -15,13 +18,13 @@ def compare(baseline: pd.DataFrame, recent: pd.DataFrame, minimum: int = 30,
         return {"result": "wait", "reason": "insufficient samples"}
     results = {}
     # Bonferroni adjustment limits false alerts across the feature tests.
-    for feature in FEATURE_COLUMNS:
+    for feature in DRIFT_FEATURES:
         left, right = baseline[feature].dropna(), recent[feature].dropna()
         if len(left) < minimum or len(right) < minimum:
             return {"result": "wait", "reason": f"insufficient values for {feature}"}
         ks = ks_2samp(left, right)
         results[feature] = {"statistic": float(ks.statistic), "pvalue": float(ks.pvalue),
-                            "drifted": bool(ks.pvalue < p_threshold / len(FEATURE_COLUMNS) and ks.statistic >= min_statistic)}
+                            "drifted": bool(ks.pvalue < p_threshold / len(DRIFT_FEATURES) and ks.statistic >= min_statistic)}
     return {"result": "drift" if any(v["drifted"] for v in results.values()) else "stable", "features": results}
 
 

@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: modelguard-runtime, namespace: modelguard}
+data:
+  # Docker-network gateway on the initial Minikube host. Override for other hosts.
+  jenkins-url: http://192.168.58.1:8080
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: modelguard-drift
+  namespace: modelguard
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 300
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: modelguard-drift
+          containers:
+            - name: drift
+              image: modelguard:stable
+              imagePullPolicy: IfNotPresent
+              command: [python, -m, app.drift_trigger]
+              args: [--database, /var/modelguard/traffic.sqlite, --baseline, /app/artifacts/fraud_model.baseline.csv, --metadata, /app/artifacts/fraud_model.metadata.json, --jenkins-url, '$(JENKINS_URL)']
+              env:
+                - name: JENKINS_URL
+                  valueFrom:
+                    configMapKeyRef: {name: modelguard-runtime, key: jenkins-url}
+                - name: VAULT_ADDR
+                  value: http://modelguard-vault:8200
+                - name: VAULT_ROLE
+                  value: modelguard-drift
+              volumeMounts:
+                - {name: traffic, mountPath: /var/modelguard}
+          volumes:
+            - name: traffic
+              persistentVolumeClaim: {claimName: modelguard-traffic}

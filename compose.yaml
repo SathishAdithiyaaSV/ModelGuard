@@ -1,4 +1,17 @@
 services:
+  delivery-metrics:
+    profiles: [metrics]
+    image: modelguard:mlops
+    restart: unless-stopped
+    command: [python, -m, app.delivery_metrics, serve]
+    environment:
+      MLFLOW_TRACKING_URI: http://modelguard-mlflow:5000
+    ports:
+      - '${MODELGUARD_METRICS_BIND:-127.0.0.1}:9102:9102'
+    volumes:
+      - ./app:/app/app:ro
+    networks:
+      - mlops
   mlflow:
     image: modelguard:mlops
     build: .
@@ -15,6 +28,8 @@ services:
       - 0.0.0.0
       - --port
       - "5000"
+      - --workers
+      - "1"
       - --backend-store-uri
       - sqlite:////mlflow/mlflow.db
       - --artifacts-destination

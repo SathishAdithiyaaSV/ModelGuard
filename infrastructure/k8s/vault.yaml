@@ -1,0 +1,72 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: modelguard-vault, namespace: modelguard}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: modelguard-drift, namespace: modelguard}
+imagePullSecrets:
+  - name: modelguard-registry
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: modelguard-vault-token-reviewer}
+subjects:
+  - {kind: ServiceAccount, name: modelguard-vault, namespace: modelguard}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: modelguard-vault, namespace: modelguard}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: modelguard-vault-config, namespace: modelguard}
+data:
+  vault.hcl: |
+    ui = true
+    disable_mlock = true
+    storage "file" { path = "/vault/file" }
+    listener "tcp" { address = "0.0.0.0:8200" tls_disable = 1 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: modelguard-vault, namespace: modelguard}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: modelguard-vault}}
+  template:
+    metadata: {labels: {app: modelguard-vault}}
+    spec:
+      serviceAccountName: modelguard-vault
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: vault
+          image: hashicorp/vault:1.18.5
+          args: [server]
+          env:
+            - {name: VAULT_ADDR, value: 'http://127.0.0.1:8200'}
+            - {name: SKIP_CHOWN, value: '1'}
+            - {name: SKIP_SETCAP, value: '1'}
+          ports: [{containerPort: 8200}]
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /vault/config}
+            - {name: data, mountPath: /vault/file}
+      volumes:
+        - {name: config, configMap: {name: modelguard-vault-config}}
+        - {name: data, persistentVolumeClaim: {claimName: modelguard-vault}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: modelguard-vault, namespace: modelguard}
+spec:
+  selector: {app: modelguard-vault}
+  ports: [{port: 8200, targetPort: 8200}]

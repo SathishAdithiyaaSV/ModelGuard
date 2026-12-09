@@ -1,0 +1,151 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: modelguard-elasticsearch, namespace: modelguard}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 4Gi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: modelguard-log-config, namespace: modelguard}
+data:
+  logstash.conf: |
+    input { tcp { port => 5000 codec => json_lines } }
+    filter {
+      if [log] =~ /"event": "prediction"/ {
+        grok { match => { "log" => '.*?(?<prediction_json>\{.*\})' } }
+        json { source => "prediction_json" target => "prediction" }
+        mutate { remove_field => ["prediction_json"] }
+      }
+    }
+    output { elasticsearch { hosts => ["http://modelguard-elasticsearch:9200"] index => "modelguard-%{+YYYY.MM.dd}" } }
+  fluent-bit.conf: |
+    [SERVICE]
+        Flush 5
+        Parsers_File /fluent-bit/etc/parsers-custom.conf
+    [INPUT]
+        Name tail
+        Path /var/log/containers/modelguard-*_modelguard_modelguard-*.log
+        Parser cri
+        Tag modelguard
+        Read_from_Head False
+        Mem_Buf_Limit 20MB
+        Skip_Long_Lines On
+    [OUTPUT]
+        Name tcp
+        Match modelguard
+        Host modelguard-logstash
+        Port 5000
+        Format json_lines
+        Retry_Limit False
+  parsers-custom.conf: |
+    [PARSER]
+        Name cri
+        Format regex
+        Regex ^(?<time>[^ ]+) (?<stream>stdout|stderr) (?<logtag>[^ ]*) (?<log>.*)$
+        Time_Key time
+        Time_Format %Y-%m-%dT%H:%M:%S.%L%z
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: modelguard-elasticsearch, namespace: modelguard}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: modelguard-elasticsearch}}
+  template:
+    metadata: {labels: {app: modelguard-elasticsearch}}
+    spec:
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: elasticsearch
+          image: docker.elastic.co/elasticsearch/elasticsearch:8.17.9
+          args: [eswrapper, '-Ecluster.routing.allocation.disk.watermark.low=5gb', '-Ecluster.routing.allocation.disk.watermark.high=3gb', '-Ecluster.routing.allocation.disk.watermark.flood_stage=1gb']
+          env:
+            - {name: discovery.type, value: single-node}
+            - {name: xpack.security.enabled, value: "false"}
+            - {name: ES_JAVA_OPTS, value: "-Xms512m -Xmx512m"}
+          ports: [{containerPort: 9200}]
+          resources: {requests: {cpu: 100m, memory: 768Mi}, limits: {memory: 1536Mi}}
+          volumeMounts: [{name: data, mountPath: /usr/share/elasticsearch/data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: modelguard-elasticsearch}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: modelguard-elasticsearch, namespace: modelguard}
+spec:
+  selector: {app: modelguard-elasticsearch}
+  ports: [{port: 9200, targetPort: 9200}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: modelguard-logstash, namespace: modelguard}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: modelguard-logstash}}
+  template:
+    metadata: {labels: {app: modelguard-logstash}}
+    spec:
+      containers:
+        - name: logstash
+          image: docker.elastic.co/logstash/logstash:8.17.9
+          env:
+            - {name: LS_JAVA_OPTS, value: "-Xms256m -Xmx256m"}
+            - {name: XPACK_MONITORING_ENABLED, value: "false"}
+          ports: [{containerPort: 5000}]
+          resources: {requests: {cpu: 100m, memory: 384Mi}, limits: {memory: 1Gi}}
+          volumeMounts: [{name: config, mountPath: /usr/share/logstash/pipeline/logstash.conf, subPath: logstash.conf}]
+      volumes: [{name: config, configMap: {name: modelguard-log-config}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: modelguard-logstash, namespace: modelguard}
+spec:
+  selector: {app: modelguard-logstash}
+  ports: [{port: 5000, targetPort: 5000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: modelguard-kibana, namespace: modelguard}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: modelguard-kibana}}
+  template:
+    metadata: {labels: {app: modelguard-kibana}}
+    spec:
+      containers:
+        - name: kibana
+          image: docker.elastic.co/kibana/kibana:8.17.9
+          env: [{name: ELASTICSEARCH_HOSTS, value: 'http://modelguard-elasticsearch:9200'}]
+          ports: [{containerPort: 5601}]
+          resources: {requests: {cpu: 100m, memory: 512Mi}, limits: {memory: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: modelguard-kibana, namespace: modelguard}
+spec:
+  selector: {app: modelguard-kibana}
+  ports: [{port: 5601, targetPort: 5601}]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: {name: modelguard-fluent-bit, namespace: modelguard}
+spec:
+  selector: {matchLabels: {app: modelguard-fluent-bit}}
+  template:
+    metadata: {labels: {app: modelguard-fluent-bit}}
+    spec:
+      containers:
+        - name: fluent-bit
+          image: cr.fluentbit.io/fluent/fluent-bit:3.2.10
+          args: ['-c', '/fluent-bit/etc/fluent-bit.conf']
+          resources: {requests: {cpu: 25m, memory: 32Mi}, limits: {memory: 128Mi}}
+          volumeMounts:
+            - {name: logs, mountPath: /var/log, readOnly: true}
+            - {name: config, mountPath: /fluent-bit/etc/fluent-bit.conf, subPath: fluent-bit.conf}
+            - {name: config, mountPath: /fluent-bit/etc/parsers-custom.conf, subPath: parsers-custom.conf}
+      volumes:
+        - {name: logs, hostPath: {path: /var/log}}
+        - {name: config, configMap: {name: modelguard-log-config}}

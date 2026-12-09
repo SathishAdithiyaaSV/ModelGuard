@@ -8,8 +8,8 @@ spec:
     apiVersion: argoproj.io/v1alpha1
     kind: Rollout
     name: modelguard
-  minReplicas: 2
-  maxReplicas: 6
+  minReplicas: 10
+  maxReplicas: 20
   metrics:
     - type: Resource
       resource:

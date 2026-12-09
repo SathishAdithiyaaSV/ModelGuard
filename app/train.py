@@ -63,6 +63,7 @@ def train_model(transactions, model_path: str | Path, simulation_params: dict | 
     joblib.dump({"model": model, "feature_columns": FEATURE_COLUMNS, "metrics": metrics}, model_path)
     model_path.with_suffix(".metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
     x_train.to_csv(model_path.with_suffix(".baseline.csv"), index=False)
+    model_path.with_suffix(".metadata.json").write_text(json.dumps(simulation_params or {}, indent=2), encoding="utf-8")
     mlflow.set_experiment("modelguard-fraud")
     with mlflow.start_run():
         if os.getenv("GIT_COMMIT"):
@@ -72,6 +73,7 @@ def train_model(transactions, model_path: str | Path, simulation_params: dict | 
         mlflow.log_artifact(str(model_path), artifact_path="serving")
         mlflow.log_artifact(str(model_path.with_suffix(".metrics.json")), artifact_path="serving")
         mlflow.log_artifact(str(model_path.with_suffix(".baseline.csv")), artifact_path="serving")
+        mlflow.log_artifact(str(model_path.with_suffix(".metadata.json")), artifact_path="serving")
         mlflow.xgboost.log_model(model, name="model", registered_model_name="modelguard-fraud")
     return metrics
 
@@ -93,11 +95,16 @@ def main() -> None:
     parser.add_argument("--customers", type=int, default=500)
     parser.add_argument("--terminals", type=int, default=750)
     parser.add_argument("--days", type=int, default=45)
+    parser.add_argument("--amount-multiplier", type=float, default=1.0)
     arguments = parser.parse_args()
+    if not math.isfinite(arguments.amount_multiplier) or arguments.amount_multiplier <= 0:
+        parser.error("amount multiplier must be finite and positive")
     transactions = generate_transactions(arguments.customers, arguments.terminals, arguments.days)
+    transactions["TX_AMOUNT"] = transactions["TX_AMOUNT"] * arguments.amount_multiplier
     metrics = train_model(transactions, arguments.model_path, {
         "simulation_customers": arguments.customers, "simulation_terminals": arguments.terminals,
         "simulation_days": arguments.days, "simulation_seed": 42,
+        "simulation_amount_multiplier": arguments.amount_multiplier,
     })
     print(json.dumps(metrics, indent=2))
 

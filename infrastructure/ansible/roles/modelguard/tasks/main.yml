@@ -22,6 +22,6 @@
 - name: Apply ModelGuard Services and stable rollout
   ansible.builtin.command:
     argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/{{ item }}"]
-  loop: [services.yaml, rollout.yaml, monitoring.yaml, hpa.yaml, grafana.yaml]
+  loop: [services.yaml, traffic-pvc.yaml, runtime-service-account.yaml, analysis.yaml, rollout.yaml, monitoring.yaml, hpa.yaml, grafana.yaml, jenkins-access.yaml, drift-cronjob.yaml]
   register: modelguard_result
   changed_when: "'created' in modelguard_result.stdout or 'configured' in modelguard_result.stdout"

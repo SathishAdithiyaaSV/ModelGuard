@@ -10,3 +10,5 @@
   roles:
     - argo_rollouts
     - modelguard
+    - logging
+    - vault

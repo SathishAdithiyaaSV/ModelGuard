@@ -55,3 +55,13 @@ def test_prediction_records_prometheus_metrics():
     assert metrics.status_code == 200
     assert 'modelguard_decisions_total{decision="flag"}' in metrics.text
     assert 'modelguard_requests_total{status="200"}' in metrics.text
+
+
+def test_shadow_requests_do_not_get_captured(monkeypatch, tmp_path):
+    from app.observations import recent
+    store = str(tmp_path / "traffic.sqlite")
+    monkeypatch.setenv("TRAFFIC_DB_PATH", store)
+    with client() as test_client:
+        assert test_client.post("/predict", json=PAYLOAD).status_code == 200
+        assert test_client.post("/predict", json=PAYLOAD, headers={"X-ModelGuard-Shadow": "1"}).status_code == 200
+    assert len(recent(store, since=0)) == 1

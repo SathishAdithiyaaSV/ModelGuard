@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import httpx
 import numpy as np
 from scipy.stats import ks_2samp
+from app.observations import recent
 
 
 @dataclass
@@ -49,7 +50,7 @@ def judge(stable: list[Observation], canary: list[Observation], minimum: int = 3
 def sample(client: httpx.Client, url: str, payload: dict) -> Observation:
     started = time.perf_counter()
     try:
-        response = client.post(url.rstrip("/") + "/predict", json=payload)
+        response = client.post(url.rstrip("/") + "/predict", json=payload, headers={"X-ModelGuard-Shadow": "1"})
         body = response.json()
         return Observation(response.status_code, time.perf_counter() - started,
                            body.get("fraud_probability"), body.get("is_fraud"))
@@ -61,16 +62,30 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Compare stable and canary using JSON Lines transactions")
     parser.add_argument("--stable", required=True)
     parser.add_argument("--canary", required=True)
-    parser.add_argument("--input", required=True, help="JSON Lines file with one API transaction per line")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input", help="JSON Lines file with one API transaction per line")
+    source.add_argument("--database", help="Shared request sample database; wait for new live requests")
     parser.add_argument("--minimum", type=int, default=30)
+    parser.add_argument("--interval", type=float, default=10)
     args = parser.parse_args()
+    if args.minimum < 1 or args.interval <= 0:
+        parser.error("minimum and interval must be positive")
+    if args.database:
+        started = time.time()
+        while True:
+            payloads = recent(args.database, since=started)
+            if len(payloads) >= args.minimum:
+                break
+            print(f"Waiting for live requests: {len(payloads)}/{args.minimum}", flush=True)
+            time.sleep(args.interval)
+    else:
+        with open(args.input, encoding="utf-8") as source_file:
+            payloads = [json.loads(line) for line in source_file if line.strip()]
     stable, canary = [], []
-    with open(args.input, encoding="utf-8") as f, httpx.Client(timeout=5) as client:
-        for line in f:
-            if line.strip():
-                payload = json.loads(line)
-                stable.append(sample(client, args.stable, payload))
-                canary.append(sample(client, args.canary, payload))
+    with httpx.Client(timeout=5) as client:
+        for payload in payloads:
+            stable.append(sample(client, args.stable, payload))
+            canary.append(sample(client, args.canary, payload))
     result = judge(stable, canary, minimum=args.minimum)
     print(json.dumps(result, indent=2))
     raise SystemExit({"pass": 0, "fail": 1, "wait": 2}[result["result"]])

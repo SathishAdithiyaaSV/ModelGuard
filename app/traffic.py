@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import sys
 import time
 
 import httpx
@@ -36,21 +37,30 @@ def main():
     if args.count > len(data):
         parser.error(f"simulation produced only {len(data)} transactions")
     output = open(args.output, "w", encoding="utf-8") if args.output else None
+    failures = 0
     try:
-        with httpx.Client(timeout=5) as client:
+        # A fresh connection per request allows Kubernetes Services to distribute
+        # the generator's traffic across stable and canary endpoints.
+        with httpx.Client(timeout=5, headers={"Connection": "close"}) as client:
             for row in data.head(args.count).itertuples(index=False):
                 payload = to_payload(row)
                 payload["tx_amount"] *= args.amount_multiplier
                 if output:
                     output.write(json.dumps(payload) + "\n")
                 if args.url:
-                    response = client.post(args.url.rstrip("/") + "/predict", json=payload)
-                    response.raise_for_status()
+                    try:
+                        response = client.post(args.url.rstrip("/") + "/predict", json=payload)
+                        response.raise_for_status()
+                    except httpx.HTTPError as error:
+                        failures += 1
+                        print(f"Request failed: {type(error).__name__}", file=sys.stderr, flush=True)
                 if args.interval:
                     time.sleep(args.interval)
     finally:
         if output:
             output.close()
+    if failures:
+        raise SystemExit(f"{failures} of {args.count} traffic requests failed")
 
 
 if __name__ == "__main__":

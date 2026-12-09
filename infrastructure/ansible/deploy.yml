@@ -1,0 +1,52 @@
+---
+- name: Deploy an immutable ModelGuard candidate through Argo Rollouts
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    kubectl_context: modelguard
+  tasks:
+    - name: Require a release image
+      ansible.builtin.assert:
+        that:
+          - release_image is defined
+          - release_image | length > 0
+          - "':' in release_image"
+        fail_msg: Pass an immutable release_image with -e release_image=repository:tag.
+
+    - name: Inspect current rollout
+      ansible.builtin.command:
+        argv: [kubectl, --context, "{{ kubectl_context }}", -n, modelguard, get, rollout, modelguard, -o, json]
+      register: current_rollout
+      changed_when: false
+
+    - name: Refuse to replace a release already in progress
+      ansible.builtin.assert:
+        that:
+          - (current_rollout.stdout | from_json).status.phase == 'Healthy'
+        fail_msg: Existing rollout is not healthy; resolve or promote it before deploying another candidate.
+
+    - name: Require the live-analysis rollout configuration
+      ansible.builtin.assert:
+        that:
+          - (current_rollout.stdout | from_json).spec.replicas | int >= 10
+          - "'modelguard-live-judge' in ((current_rollout.stdout | from_json).spec.strategy.canary.steps | to_json)"
+          - "'TRAFFIC_DB_PATH' in ((current_rollout.stdout | from_json).spec.template.spec.containers[0].env | default([]) | to_json)"
+        fail_msg: Apply the new infrastructure and establish an instrumented healthy stable revision before enabling automated deployment.
+
+    - name: Update candidate image and analysis image atomically
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --context
+          - "{{ kubectl_context }}"
+          - -n
+          - modelguard
+          - patch
+          - rollout
+          - modelguard
+          - --type=json
+          - -p
+          - "{{ [{'op': 'replace', 'path': '/spec/template/spec/containers/0/image', 'value': release_image}, {'op': 'add', 'path': '/spec/template/metadata/annotations/judgeimage', 'value': release_image}] | to_json }}"
+      register: update_rollout
+      changed_when: "'patched' in update_rollout.stdout"

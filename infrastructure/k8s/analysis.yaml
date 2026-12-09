@@ -1,0 +1,45 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: modelguard-live-judge
+  namespace: modelguard
+spec:
+  args:
+    - name: judge-image
+    - name: stable-url
+      value: http://modelguard-stable
+    - name: canary-url
+      value: http://modelguard-canary
+    - name: traffic-claim
+      value: modelguard-traffic
+  metrics:
+    - name: judge
+      failureLimit: 0
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 1800
+            template:
+              spec:
+                restartPolicy: Never
+                serviceAccountName: modelguard-runtime
+                containers:
+                  - name: judge
+                    image: '{{args.judge-image}}'
+                    imagePullPolicy: IfNotPresent
+                    command: [python, -m, app.judge]
+                    args:
+                      - --stable
+                      - '{{args.stable-url}}'
+                      - --canary
+                      - '{{args.canary-url}}'
+                      - --database
+                      - /var/modelguard/traffic.sqlite
+                      - --minimum
+                      - "30"
+                    volumeMounts:
+                      - {name: traffic, mountPath: /var/modelguard}
+                volumes:
+                  - name: traffic
+                    persistentVolumeClaim: {claimName: '{{args.traffic-claim}}'}

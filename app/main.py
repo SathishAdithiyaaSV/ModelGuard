@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import json
 import logging
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_
 from pydantic import BaseModel, Field, field_validator
 
 from app.features import FEATURE_COLUMNS, transaction_to_features
+from app.observations import record
 
 REQUESTS = Counter("modelguard_requests_total", "Prediction HTTP requests", ["status"])
 LATENCY = Histogram("modelguard_request_duration_seconds", "Prediction request latency")
@@ -80,7 +82,7 @@ app = FastAPI(title="ModelGuard Fraud API", version="0.1.0", lifespan=lifespan)
 
 @app.middleware("http")
 async def measure_requests(request: Request, call_next):
-    if request.url.path != "/predict":
+    if request.url.path != "/predict" or request.headers.get("X-ModelGuard-Shadow") == "1":
         return await call_next(request)
     started = time.perf_counter()
     status = "500"
@@ -104,7 +106,7 @@ def health() -> dict[str, str]:
 
 
 @app.post("/predict", response_model=Prediction)
-def predict(transaction: Transaction) -> Prediction:
+def predict(transaction: Transaction, request: Request) -> Prediction:
     artifact = getattr(app.state, "artifact", None)
     if artifact is None:
         raise HTTPException(status_code=503, detail="Model is not loaded")
@@ -112,9 +114,17 @@ def predict(transaction: Transaction) -> Prediction:
     frame = pd.DataFrame([feature_row], columns=artifact.get("feature_columns", FEATURE_COLUMNS))
     probability = float(artifact["model"].predict_proba(frame)[0, 1])
     threshold = float(os.getenv("FRAUD_THRESHOLD", "0.5"))
-    SCORES.observe(probability)
-    DECISIONS.labels(decision="flag" if probability >= threshold else "allow").inc()
-    logger.info(json.dumps({"event": "prediction", "fraud_probability": probability,
+    shadow = request.headers.get("X-ModelGuard-Shadow") == "1"
+    if not shadow:
+        SCORES.observe(probability)
+        DECISIONS.labels(decision="flag" if probability >= threshold else "allow").inc()
+        db_path = os.getenv("TRAFFIC_DB_PATH")
+        if db_path:
+            try:
+                record(db_path, transaction.model_dump(mode="json"))
+            except (OSError, ValueError, sqlite3.Error):
+                logger.exception("Could not record transaction for release analysis")
+        logger.info(json.dumps({"event": "prediction", "fraud_probability": probability,
                             "decision": "flag" if probability >= threshold else "allow",
                             "features": feature_row,
                             "model_version": os.getenv("MODEL_VERSION", "unknown"),

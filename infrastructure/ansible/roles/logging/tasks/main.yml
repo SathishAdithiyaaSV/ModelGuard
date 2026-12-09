@@ -1,0 +1,6 @@
+---
+- name: Deploy the demonstration ELK log pipeline
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/logging.yaml"]
+  register: logging_result
+  changed_when: "'created' in logging_result.stdout or 'configured' in logging_result.stdout"

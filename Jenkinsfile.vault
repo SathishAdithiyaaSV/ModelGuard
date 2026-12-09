@@ -1,0 +1,22 @@
+pipeline {
+    agent any
+    triggers { cron('H/5 * * * *') }
+    options { disableConcurrentBuilds() }
+    stages {
+        stage('Unseal local Vault when needed') {
+            steps {
+                withCredentials([
+                    file(credentialsId: 'modelguard-kubeconfig', variable: 'KUBECONFIG'),
+                    file(credentialsId: 'modelguard-vault-recovery', variable: 'VAULT_RECOVERY')
+                ]) {
+                    sh '''set -eu
+                        kubectl --context modelguard -n modelguard port-forward service/modelguard-vault 18210:8200 --address 127.0.0.1 > /dev/null 2>&1 &
+                        forward_pid=$!
+                        trap 'kill "$forward_pid" 2>/dev/null || true' EXIT
+                        python3 -m app.vault_unseal --recovery "$VAULT_RECOVERY"
+                    '''
+                }
+            }
+        }
+    }
+}

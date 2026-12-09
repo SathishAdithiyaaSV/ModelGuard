@@ -4,7 +4,7 @@ metadata:
   name: modelguard
   namespace: modelguard
 spec:
-  replicas: 2
+  replicas: 10
   revisionHistoryLimit: 3
   selector:
     matchLabels:
@@ -13,7 +13,10 @@ spec:
     metadata:
       labels:
         app: modelguard
+      annotations:
+        judgeimage: modelguard:stable
     spec:
+      serviceAccountName: modelguard-runtime
       containers:
         - name: modelguard
           image: modelguard:stable
@@ -23,6 +26,8 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.labels['rollouts-pod-template-hash']
+            - name: TRAFFIC_DB_PATH
+              value: /var/modelguard/traffic.sqlite
           ports:
             - containerPort: 8000
           readinessProbe:
@@ -43,6 +48,11 @@ spec:
               memory: 256Mi
             limits:
               memory: 1Gi
+          volumeMounts:
+            - {name: traffic, mountPath: /var/modelguard}
+      volumes:
+        - name: traffic
+          persistentVolumeClaim: {claimName: modelguard-traffic}
   strategy:
     canary:
       stableService: modelguard-stable
@@ -50,5 +60,22 @@ spec:
       maxSurge: 1
       maxUnavailable: 0
       steps:
+        - setWeight: 10
+        - pause: {duration: 30s}
+        - analysis:
+            templates: [{templateName: modelguard-live-judge}]
+            args:
+              - name: judge-image
+                valueFrom:
+                  fieldRef:
+                    fieldPath: spec.template.metadata.annotations.judgeimage
         - setWeight: 50
-        - pause: {}
+        - pause: {duration: 30s}
+        - analysis:
+            templates: [{templateName: modelguard-live-judge}]
+            args:
+              - name: judge-image
+                valueFrom:
+                  fieldRef:
+                    fieldPath: spec.template.metadata.annotations.judgeimage
+        - setWeight: 100

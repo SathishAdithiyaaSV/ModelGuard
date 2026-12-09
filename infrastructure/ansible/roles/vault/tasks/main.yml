@@ -1,0 +1,6 @@
+---
+- name: Deploy the Vault server and persistent storage
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/vault.yaml"]
+  register: vault_result
+  changed_when: "'created' in vault_result.stdout or 'configured' in vault_result.stdout"
