@@ -27,21 +27,53 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * radius_km * math.asin(math.sqrt(a))
 
 
-def transaction_to_features(transaction: dict[str, Any]) -> dict[str, float]:
+KNOWN_TX_TYPES = {"CP", "CNP"}
+# "robust": unseen channels and missing shipping coordinates become NaN, which
+# XGBoost routes along branches learned from training rows with missing values.
+# "brittle": the simulated bad release; it was never trained on such inputs,
+# fills missing coordinates with zero and cannot score unseen channels.
+INPUT_POLICIES = {"robust", "brittle"}
+
+
+class UnsupportedInputError(ValueError):
+    """Raised when a brittle model cannot score a live input pattern."""
+
+
+def _missing(value: Any) -> bool:
+    return value is None or (isinstance(value, float) and math.isnan(value))
+
+
+def transaction_to_features(transaction: dict[str, Any], policy: str = "robust") -> dict[str, float]:
     """Convert one API transaction into the model's observable numeric features."""
+    if policy not in INPUT_POLICIES:
+        raise ValueError(f"Unknown input policy: {policy}")
     timestamp = pd.Timestamp(transaction["tx_datetime"])
     bill_lat, bill_lon = float(transaction["bill_lat"]), float(transaction["bill_long"])
     term_lat, term_lon = float(transaction["term_lat"]), float(transaction["term_long"])
-    shipp_lat, shipp_lon = float(transaction["shipp_lat"]), float(transaction["shipp_long"])
+    tx_type = str(transaction["tx_type"]).upper()
+    if tx_type in KNOWN_TX_TYPES:
+        cnp = float(tx_type == "CNP")
+    elif policy == "brittle":
+        raise UnsupportedInputError(f"Unsupported transaction type: {tx_type}")
+    else:
+        cnp = math.nan
+    shipp_lat, shipp_lon = transaction.get("shipp_lat"), transaction.get("shipp_long")
+    if _missing(shipp_lat) or _missing(shipp_lon):
+        if policy == "brittle":
+            shipping_distance = _haversine_km(bill_lat, bill_lon, 0.0, 0.0)
+        else:
+            shipping_distance = math.nan
+    else:
+        shipping_distance = _haversine_km(bill_lat, bill_lon, float(shipp_lat), float(shipp_lon))
     return {
         "TX_AMOUNT": float(transaction["tx_amount"]),
-        "TX_TYPE_CNP": float(transaction["tx_type"] == "CNP"),
+        "TX_TYPE_CNP": cnp,
         "HOUR": float(timestamp.hour),
         "DAY_OF_WEEK": float(timestamp.dayofweek),
         "TERMINAL_ID": float(transaction["terminal_id"]),
         "MERCHANT_ID": float(transaction["merchant_id"]),
         "BILL_TERM_DISTANCE_KM": _haversine_km(bill_lat, bill_lon, term_lat, term_lon),
-        "BILL_SHIPP_DISTANCE_KM": _haversine_km(bill_lat, bill_lon, shipp_lat, shipp_lon),
+        "BILL_SHIPP_DISTANCE_KM": shipping_distance,
     }
 
 

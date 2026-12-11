@@ -11,7 +11,7 @@ import pandas as pd
 
 from app.drift import compare
 from app.features import transaction_to_features
-from app.observations import connect, recent
+from app.observations import connect, recent, record_drift_check
 
 
 def vault_credentials(address: str, role: str, jwt_path: str) -> tuple[str, str]:
@@ -34,7 +34,14 @@ def suggested_multiplier(baseline: pd.DataFrame, current: pd.DataFrame) -> float
     return max(0.25, min(4.0, current_median / baseline_median))
 
 
-def run(database: str, baseline_path: str, url: str, user: str, token: str, baseline_multiplier: float = 1.0,
+def run(database: str, *args, **kwargs) -> dict:
+    """Run one drift check and remember its outcome for the Prometheus drift alert."""
+    result = _run(database, *args, **kwargs)
+    record_drift_check(database, result)
+    return result
+
+
+def _run(database: str, baseline_path: str, url: str, user: str, token: str, baseline_multiplier: float = 1.0,
         window_seconds: int = 3600, cooldown_seconds: int = 3600) -> dict:
     now = time.time()
     samples = recent(database, since=now - window_seconds, limit=1000)
@@ -47,7 +54,7 @@ def run(database: str, baseline_path: str, url: str, user: str, token: str, base
         db.execute("CREATE TABLE IF NOT EXISTS drift_triggers (timestamp REAL NOT NULL)")
         last = db.execute("SELECT MAX(timestamp) FROM drift_triggers").fetchone()[0]
         if last is not None and now - last < cooldown_seconds:
-            return {"result": "cooldown", "last_trigger": last}
+            return {"result": "cooldown", "last_trigger": last, "features": result["features"]}
         multiplier = max(0.25, min(4.0, baseline_multiplier * suggested_multiplier(baseline, current)))
         endpoint = url.rstrip("/") + "/job/ModelGuard/buildWithParameters"
         response = httpx.post(endpoint, auth=(user, token), data={"AMOUNT_MULTIPLIER": str(multiplier), "DRIFT_DETECTED_AT": str(now)}, timeout=10, follow_redirects=False)
@@ -55,7 +62,7 @@ def run(database: str, baseline_path: str, url: str, user: str, token: str, base
         if response.status_code not in (200, 201, 202):
             raise RuntimeError(f"Jenkins did not accept retraining: HTTP {response.status_code}")
         db.execute("INSERT INTO drift_triggers (timestamp) VALUES (?)", (now,))
-    return {"result": "triggered", "amount_multiplier": multiplier, "samples": len(samples)}
+    return {"result": "triggered", "amount_multiplier": multiplier, "samples": len(samples), "features": result["features"]}
 
 
 def main():

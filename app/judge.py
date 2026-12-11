@@ -23,7 +23,7 @@ class Observation:
 
 def judge(stable: list[Observation], canary: list[Observation], minimum: int = 30,
           max_errors: float = 0.05, latency_ratio: float = 2.0,
-          max_flag_delta: float = 0.15, min_ks_pvalue: float = 0.01) -> dict:
+          max_flag_delta: float = 0.15, min_ks_pvalue: float = 0.01, score_resolution: float = 0.01) -> dict:
     """Return pass, fail, or wait; every observation pair must represent the same request."""
     if len(stable) != len(canary):
         raise ValueError("Stable and canary observations must be paired")
@@ -39,7 +39,12 @@ def judge(stable: list[Observation], canary: list[Observation], minimum: int = 3
     p95_stable = float(np.percentile([o.latency for o in a], 95))
     p95_canary = float(np.percentile([o.latency for o in b], 95))
     flag_delta = abs(np.mean([o.flagged for o in a]) - np.mean([o.flagged for o in b]))
-    ks_pvalue = float(ks_2samp([o.score for o in a], [o.score for o in b]).pvalue)
+    # Most fraud scores are close to zero. KS is rank-based, so a harmless shift
+    # from 0.001 to 0.002 on every request would look like a complete change.
+    # Comparing at a practical resolution keeps the test sensitive to wild
+    # changes while ignoring differences below one percentage point.
+    quantize = lambda scores: np.round(np.asarray(scores, dtype=float) / score_resolution) * score_resolution
+    ks_pvalue = float(ks_2samp(quantize([o.score for o in a]), quantize([o.score for o in b]), method="asymp").pvalue)
     checks = {"latency": bool(p95_canary <= max(p95_stable * latency_ratio, 0.005)),
               "flag_rate": bool(flag_delta <= max_flag_delta), "score_distribution": bool(ks_pvalue >= min_ks_pvalue)}
     return {"result": "pass" if all(checks.values()) else "fail", "checks": checks,
@@ -70,23 +75,32 @@ def main() -> None:
     args = parser.parse_args()
     if args.minimum < 1 or args.interval <= 0:
         parser.error("minimum and interval must be positive")
+    def evaluate(payloads):
+        stable, canary = [], []
+        with httpx.Client(timeout=5) as client:
+            for payload in payloads:
+                stable.append(sample(client, args.stable, payload))
+                canary.append(sample(client, args.canary, payload))
+        return judge(stable, canary, minimum=args.minimum)
+
     if args.database:
+        # Keep collecting live requests until the judge can decide; the
+        # AnalysisTemplate's activeDeadlineSeconds bounds the total wait.
         started = time.time()
         while True:
             payloads = recent(args.database, since=started)
-            if len(payloads) >= args.minimum:
-                break
-            print(f"Waiting for live requests: {len(payloads)}/{args.minimum}", flush=True)
+            if len(payloads) < args.minimum:
+                print(f"Waiting for live requests: {len(payloads)}/{args.minimum}", flush=True)
+            else:
+                result = evaluate(payloads)
+                if result["result"] != "wait":
+                    break
+                print(f"Judge needs more data: {result['reason']} ({result['requests']})", flush=True)
             time.sleep(args.interval)
     else:
         with open(args.input, encoding="utf-8") as source_file:
-            payloads = [json.loads(line) for line in source_file if line.strip()]
-    stable, canary = [], []
-    with httpx.Client(timeout=5) as client:
-        for payload in payloads:
-            stable.append(sample(client, args.stable, payload))
-            canary.append(sample(client, args.canary, payload))
-    result = judge(stable, canary, minimum=args.minimum)
+            result = evaluate([json.loads(line) for line in source_file if line.strip()])
+    result["canary_url"], result["stable_url"] = args.canary, args.stable
     print(json.dumps(result, indent=2))
     raise SystemExit({"pass": 0, "fail": 1, "wait": 2}[result["result"]])
 

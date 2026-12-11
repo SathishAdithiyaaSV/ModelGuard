@@ -42,10 +42,30 @@ def test_prediction_endpoint_returns_probability_and_decision():
     assert response.json()["is_fraud"] is True
 
 
-def test_prediction_rejects_invalid_transaction_type():
+def test_prediction_rejects_malformed_transaction_type():
     with client() as test_client:
-        response = test_client.post("/predict", json={**PAYLOAD, "tx_type": "ATM"})
+        response = test_client.post("/predict", json={**PAYLOAD, "tx_type": "C$P"})
     assert response.status_code == 422
+
+
+def test_robust_model_scores_unseen_channels_and_missing_shipping():
+    payload = {key: value for key, value in PAYLOAD.items() if not key.startswith("shipp_")}
+    with client() as test_client:
+        assert test_client.post("/predict", json={**PAYLOAD, "tx_type": "WALLET"}).status_code == 200
+        assert test_client.post("/predict", json=payload).status_code == 200
+
+
+def test_brittle_model_fails_on_unseen_channel(monkeypatch):
+    @asynccontextmanager
+    async def brittle_lifespan(app):
+        app.state.artifact = {"model": StubModel(), "feature_columns": main.FEATURE_COLUMNS, "input_policy": "brittle"}
+        yield
+    main.app.router.lifespan_context = brittle_lifespan
+    with TestClient(main.app) as test_client:
+        assert test_client.post("/predict", json=PAYLOAD).status_code == 200
+        assert test_client.post("/predict", json={**PAYLOAD, "tx_type": "WALLET"}).status_code == 500
+        metrics = test_client.get("/metrics").text
+    assert 'modelguard_requests_total{status="500"}' in metrics
 
 
 def test_prediction_records_prometheus_metrics():
@@ -65,3 +85,13 @@ def test_shadow_requests_do_not_get_captured(monkeypatch, tmp_path):
         assert test_client.post("/predict", json=PAYLOAD).status_code == 200
         assert test_client.post("/predict", json=PAYLOAD, headers={"X-ModelGuard-Shadow": "1"}).status_code == 200
     assert len(recent(store, since=0)) == 1
+
+
+def test_captured_requests_record_serving_revision(monkeypatch, tmp_path):
+    from app.observations import release_stats
+    store = str(tmp_path / "traffic.sqlite")
+    monkeypatch.setenv("TRAFFIC_DB_PATH", store)
+    monkeypatch.setenv("MODEL_VERSION", "canaryhash")
+    with client() as test_client:
+        test_client.post("/predict", json=PAYLOAD)
+    assert release_stats(store, "canaryhash", since=0)["canary_served"] == 1

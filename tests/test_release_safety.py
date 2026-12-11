@@ -40,3 +40,28 @@ def test_drift_waits_and_detects_distribution_shift():
     assert compare(baseline, baseline.head(2))["result"] == "wait"
     assert compare(baseline, baseline)["result"] == "stable"
     assert compare(baseline, shifted)["result"] == "drift"
+
+
+def test_judge_ignores_tiny_score_shifts_but_catches_wild_changes():
+    scores = [0.001 * (i % 7) for i in range(60)]
+    stable = [Observation(200, 0.01, s, False) for s in scores]
+    nudged = [Observation(200, 0.01, s + 0.002, False) for s in scores]
+    wild = [Observation(200, 0.01, s + 0.2, False) for s in scores]
+    assert judge(stable, nudged)["result"] == "pass"
+    result = judge(stable, wild)
+    assert result["result"] == "fail" and result["checks"]["score_distribution"] is False
+
+
+def test_offline_gate_error_is_distinguishable():
+    from app.train import OfflineGateError
+    with pytest.raises(OfflineGateError):
+        gate_model({"test_fraud_rows": 2, "roc_auc": 0.99, "average_precision": 0.9})
+
+
+def test_robust_training_adds_missing_value_examples():
+    from app.train import add_missing_value_examples
+    frame = pd.DataFrame({column: [1.0] * 2000 for column in FEATURE_COLUMNS})
+    augmented = add_missing_value_examples(frame)
+    assert 0 < augmented["BILL_SHIPP_DISTANCE_KM"].isna().sum() < 200
+    assert 0 < augmented["TX_TYPE_CNP"].isna().sum() < 100
+    assert not frame.isna().any().any()
