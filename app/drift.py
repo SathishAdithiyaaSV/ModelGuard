@@ -13,7 +13,10 @@ DRIFT_FEATURES = ["TX_AMOUNT", "TX_TYPE_CNP", "BILL_TERM_DISTANCE_KM", "BILL_SHI
 
 
 def compare(baseline: pd.DataFrame, recent: pd.DataFrame, minimum: int = 30,
-            p_threshold: float = 0.01, min_statistic: float = 0.1) -> dict:
+            p_threshold: float = 0.01, min_statistic: float = 0.15) -> dict:
+    # min_statistic is a practical effect size: independent samples of the
+    # training population reach KS 0.08-0.09 on distance features, while the
+    # demo's eightfold amount shift reaches about 0.6.
     if len(baseline) < minimum or len(recent) < minimum:
         return {"result": "wait", "reason": "insufficient samples"}
     results = {}

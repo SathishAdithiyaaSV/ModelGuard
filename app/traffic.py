@@ -24,6 +24,7 @@ import numpy as np
 from app.train import generate_transactions
 
 UNSEEN_CHANNEL = "WALLET"
+LIVE_SEED = 43
 
 
 def to_payload(row) -> dict:
@@ -102,7 +103,10 @@ def main():
         parser.error("count, interval and rate must be nonnegative; workers and amount multiplier positive; anomaly rate in [0, 1]")
     if args.output and args.count == 0:
         parser.error("--output requires a bounded --count")
-    data = generate_transactions(n_customers=150, n_terminals=250, days=20)
+    # Same simulated population as training, but an independent seed: live
+    # transactions the model has never seen. A smaller population would differ
+    # in terminal geography and look like drift.
+    data = generate_transactions(n_customers=500, n_terminals=750, days=45, random_state=LIVE_SEED)
     if args.count > len(data):
         parser.error(f"simulation produced only {len(data)} transactions")
     rows = data.head(args.count).itertuples(index=False) if args.count else itertools.cycle(list(data.itertuples(index=False)))
