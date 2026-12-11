@@ -6,6 +6,8 @@ import subprocess
 import time
 from pathlib import Path
 
+PULL_ERRORS = {"ErrImagePull", "ImagePullBackOff"}
+
 
 def classify(rollout: dict, image: str) -> str:
     spec, status = rollout["spec"], rollout.get("status", {})
@@ -49,6 +51,38 @@ def failure_reason(context: str, canary_hash: str) -> str:
     return "unknown"
 
 
+def waiting_pods(pods: dict, image: str) -> dict[str, str]:
+    """Pods running `image` whose container is waiting, with the reason (for example ImagePullBackOff)."""
+    waiting = {}
+    for pod in pods.get("items", []):
+        if pod["spec"]["containers"][0]["image"] != image:
+            continue
+        for container in pod.get("status", {}).get("containerStatuses", []):
+            reason = container.get("state", {}).get("waiting", {}).get("reason")
+            if reason:
+                waiting[pod["metadata"]["name"]] = reason
+    return waiting
+
+
+def side_load(context: str, node: str, image: str, pods: list[str]) -> bool:
+    """Copy the image Jenkins just built into the Minikube node when the registry pull fails."""
+    if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode != 0:
+        print(f"Image {image} is not in the local Docker daemon; cannot side-load it", flush=True)
+        return False
+    print(f"Registry pull is failing for {', '.join(pods)}; loading {image} from the local Docker daemon "
+          f"into node {node}", flush=True)
+    save = subprocess.Popen(["docker", "save", image], stdout=subprocess.PIPE)
+    load = subprocess.run(["docker", "exec", "-i", node, "ctr", "-n", "k8s.io", "images", "import", "-"],
+                          stdin=save.stdout, capture_output=True, text=True)
+    save.stdout.close()
+    if save.wait() != 0 or load.returncode != 0:
+        print(f"Side-load failed: {load.stderr.strip()}", flush=True)
+        return False
+    kubectl(context, "delete", "pod", *pods, "--wait=false")
+    print("Image loaded; restarted the waiting pods", flush=True)
+    return True
+
+
 def blast_radius(context: str, stable_hash: str, canary_hash: str, since: float, until: float) -> dict:
     """Ask a stable pod how many live predictions the canary served before rollback."""
     pods = kubectl(context, "get", "pods", "-l", f"rollouts-pod-template-hash={stable_hash}",
@@ -67,7 +101,11 @@ def main():
     parser.add_argument("--timeout", type=int, default=3900)
     parser.add_argument("--output", help="Write observed failure and restoration times as JSON")
     parser.add_argument("--since", type=float, help="Unix time the candidate was deployed, for blast-radius counting")
+    parser.add_argument("--node", default="modelguard", help="Minikube node container for the image side-load fallback")
+    parser.add_argument("--pull-grace", type=int, default=60,
+                        help="Seconds a candidate pod may fail to pull before the local image is side-loaded")
     args = parser.parse_args()
+    pull_failing_since, side_loaded = None, False
     deadline = time.monotonic() + args.timeout
     observation = {}
     def save():
@@ -87,7 +125,18 @@ def main():
         if observed and result in {"wait", "failed"} and status.get("currentPodHash") and status.get("currentPodHash") != status.get("stableRS"):
             observation.setdefault("canary_hash", status["currentPodHash"])
             observation.setdefault("stable_hash", status.get("stableRS"))
-        print(f"Rollout status: {result}; phase={rollout.get('status', {}).get('phase')}", flush=True)
+        detail = ""
+        if result == "wait":
+            waiting = waiting_pods(json.loads(kubectl(args.context, "get", "pods", "-o", "json")), args.image)
+            if waiting:
+                detail = "; candidate pods waiting: " + ", ".join(f"{pod} {reason}" for pod, reason in waiting.items())
+            pulling = [pod for pod, reason in waiting.items() if reason in PULL_ERRORS]
+            pull_failing_since = (pull_failing_since or time.monotonic()) if pulling else None
+            # A registry outage must not stall the release: the image was built
+            # on this host, so load it into the node directly.
+            if pulling and not side_loaded and time.monotonic() - pull_failing_since >= args.pull_grace:
+                side_loaded = side_load(args.context, args.node, args.image, pulling)
+        print(f"Rollout status: {result}; phase={rollout.get('status', {}).get('phase')}{detail}", flush=True)
         if result == "healthy":
             return
         if result == "failed":
