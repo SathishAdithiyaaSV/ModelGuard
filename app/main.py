@@ -140,6 +140,15 @@ def predict(transaction: Transaction, request: Request) -> Prediction:
     artifact = getattr(app.state, "artifact", None)
     if artifact is None:
         raise HTTPException(status_code=503, detail="Model is not loaded")
+    shadow = request.headers.get("X-ModelGuard-Shadow") == "1"
+    db_path = os.getenv("TRAFFIC_DB_PATH")
+    if not shadow and db_path:
+        # Capture before scoring: requests this revision fails on are part of
+        # its blast radius and must be replayed by the canary judge.
+        try:
+            record(db_path, transaction.model_dump(mode="json"), model_version=os.getenv("MODEL_VERSION"))
+        except (OSError, ValueError, sqlite3.Error):
+            logger.exception("Could not record transaction for release analysis")
     try:
         feature_row = transaction_to_features(transaction.model_dump(), artifact.get("input_policy", "robust"))
     except UnsupportedInputError as error:
@@ -150,16 +159,9 @@ def predict(transaction: Transaction, request: Request) -> Prediction:
     frame = pd.DataFrame([feature_row], columns=artifact.get("feature_columns", FEATURE_COLUMNS))
     probability = float(artifact["model"].predict_proba(frame)[0, 1])
     threshold = float(os.getenv("FRAUD_THRESHOLD", "0.5"))
-    shadow = request.headers.get("X-ModelGuard-Shadow") == "1"
     if not shadow:
         SCORES.observe(probability)
         DECISIONS.labels(decision="flag" if probability >= threshold else "allow").inc()
-        db_path = os.getenv("TRAFFIC_DB_PATH")
-        if db_path:
-            try:
-                record(db_path, transaction.model_dump(mode="json"), model_version=os.getenv("MODEL_VERSION"))
-            except (OSError, ValueError, sqlite3.Error):
-                logger.exception("Could not record transaction for release analysis")
         logger.info(json.dumps({"event": "prediction", "fraud_probability": probability,
                             "decision": "flag" if probability >= threshold else "allow",
                             "features": {key: (None if value != value else value) for key, value in feature_row.items()},

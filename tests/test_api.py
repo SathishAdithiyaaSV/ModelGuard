@@ -68,6 +68,22 @@ def test_brittle_model_fails_on_unseen_channel(monkeypatch):
     assert 'modelguard_requests_total{status="500"}' in metrics
 
 
+def test_failed_live_requests_count_toward_blast_radius(monkeypatch, tmp_path):
+    from app.observations import release_stats
+    store = str(tmp_path / "traffic.sqlite")
+    monkeypatch.setenv("TRAFFIC_DB_PATH", store)
+    monkeypatch.setenv("MODEL_VERSION", "brittle")
+
+    @asynccontextmanager
+    async def brittle_lifespan(app):
+        app.state.artifact = {"model": StubModel(), "feature_columns": main.FEATURE_COLUMNS, "input_policy": "brittle"}
+        yield
+    main.app.router.lifespan_context = brittle_lifespan
+    with TestClient(main.app) as test_client:
+        assert test_client.post("/predict", json={**PAYLOAD, "tx_type": "WALLET"}).status_code == 500
+    assert release_stats(store, "brittle", since=0)["canary_served"] == 1
+
+
 def test_prediction_records_prometheus_metrics():
     with client() as test_client:
         test_client.post("/predict", json=PAYLOAD)
