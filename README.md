@@ -222,6 +222,18 @@ python -m app.loadtest spike         # load spike: HPA adds pods
 
 The Jenkins job also accepts `MODEL_VARIANT` (`standard`, `brittle`, `degraded`) in *Build with Parameters*.
 
+### Scenario console in the frontend
+
+The frontend has buttons for the bad-release, drift and load-spike scenarios, plus *Reset traffic* and *Cluster status*. The page is served from the cluster, but the commands run on the host through a small local runner:
+
+```bash
+python -m app.demo_runner            # http://127.0.0.1:8765, keep this terminal open
+```
+
+Each button starts one fixed command (`python -m app.scenario bad --follow --reset`, `python -m app.scenario drift --amount-multiplier 4 --follow`, `python -m app.loadtest spike --spike-workers 24 --spike-duration 180 --no-mlflow`). The page displays the exact command, every kubectl command it runs (prefixed `+`), and the output in a terminal panel; the runner mirrors the same output to its own terminal. With `--follow`, `app.demo_watch` adds the Jenkins console of the release build (read from `/var/lib/jenkins`), Argo rollout steps, analysis runs with the judge's verdict and, for drift, each drift check. *Stop* sends SIGINT, so the bad scenario still resets traffic and the load spike deletes its Job. Only one scenario that changes the traffic generator runs at a time. The runner listens on loopback only, runs only its fixed commands, and accepts requests only from the frontend origins (`http://127.0.0.1:8000`, `http://localhost:8000`; add others with `--origin`).
+
+The console's drift scenario shifts amounts ×4, the retraining cap, so one retrain closes the gap and the next drift check is stable. In a test run through the console, drift was detected at the first check (KS 0.387), build 26 retrained and was promoted after two passing analyses, and the following check was stable (KS 0.061). Bad release build 25 was rolled back at 10% (canary error rate 19%, 21 of 358 predictions). After a drift demo, *Reset traffic* makes live data differ from the retrained model; the drift loop retrains back after its one-hour cooldown, or the next ordinary release restores the baseline.
+
 ## Resource budget
 
 The whole stack runs in one Minikube node. With ELK, monitoring, Vault, Argo, the control plane, 10 API pods and the generator it uses about 5.7 GiB; each extra API pod adds about 140 MiB. On a 6 GiB node a load test exhausted memory and the API server stopped responding, so the node needs 7 GiB (`minikube start --memory=7168`; an existing node can be raised with `docker update --memory 7g --memory-swap 8g modelguard`) and the HPA maximum is 16 pods. Load-test Jobs have a 512 MiB limit. Keep about 9 GiB of host memory free for Minikube, Jenkins and MLflow.

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import subprocess
 import time
 
@@ -24,8 +25,11 @@ NAMESPACE = "modelguard"
 
 
 def kubectl(context: str, *args: str, stdin: str | None = None) -> str:
-    return subprocess.run(["kubectl", "--context", context, "-n", NAMESPACE, *args], input=stdin,
-                          text=True, capture_output=True, check=True).stdout
+    command = ["kubectl", "--context", context, "-n", NAMESPACE, *args]
+    if args[0] != "get":
+        # Echo the commands that act, like `set -x`; status polling stays quiet.
+        print("+ " + shlex.join(command) + (" <<< (Job manifest)" if stdin else ""), flush=True)
+    return subprocess.run(command, input=stdin, text=True, capture_output=True, check=True).stdout
 
 
 def stable_image_and_pod(context: str) -> tuple[str, str, str]:
@@ -87,14 +91,25 @@ def phase_spike(context: str, duration: int, workers: int) -> dict:
     initial_desired, initial_ready = hpa_state(context)
     name = f"modelguard-load-spike-{int(time.time())}"
     started = time.time()
+    print(f"# Load Job {name}: {workers} workers send requests to the modelguard Service for {duration} s; "
+          f"HPA starts at {initial_desired} desired pods", flush=True)
     run_load_job(context, name, image, "http://modelguard", workers, duration)
+    try:
+        return watch_spike(context, name, started, duration, initial_desired, initial_ready)
+    except KeyboardInterrupt:
+        # A stopped demo must not leave load running in the cluster.
+        kubectl(context, "delete", "job", name, "--wait=false")
+        raise
+
+
+def watch_spike(context: str, name: str, started: float, duration: int, initial_desired: int, initial_ready: int) -> dict:
     scale_out = ready_out = None
     peak_desired, peak_ready, timeline = initial_desired, initial_ready, []
     while time.time() - started < duration + 60:
         desired, ready = hpa_state(context)
         elapsed = round(time.time() - started, 1)
         timeline.append((elapsed, desired, ready))
-        print(json.dumps({"event": "hpa", "elapsed": elapsed, "desired": desired, "available": ready}), flush=True)
+        print(f"[hpa] +{elapsed:>5.1f}s  desired pods {desired}, available {ready}", flush=True)
         if scale_out is None and desired > initial_desired:
             scale_out = elapsed
         if ready_out is None and ready > initial_ready:
@@ -160,4 +175,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("# Stopped", flush=True)
+        raise SystemExit(130) from None

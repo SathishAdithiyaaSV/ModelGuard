@@ -15,6 +15,18 @@ python -m app.scenario normal            # generator back to ordinary traffic
 python -m app.scenario status            # rollout Healthy, HPA at 10, analysis runs listed
 ```
 
+To run steps 3–5 from the frontend instead of a terminal, start the demo runner
+in its own terminal and keep it visible. The frontend's *Release scenarios*
+section then runs each scenario on click and shows the exact command, every
+kubectl command and the live Jenkins, Argo, judge and drift-check output:
+
+```bash
+python -m app.demo_runner                # http://127.0.0.1:8765
+```
+
+From the console, the drift button shifts amounts ×4 (the retraining cap), so
+one retrain closes the gap and the next drift check comes back stable.
+
 Open these in browser tabs, each from its own terminal:
 
 | Tab | Command | URL |
