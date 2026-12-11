@@ -68,7 +68,7 @@ python -m app.train
 uvicorn app.main:app --reload
 ```
 
-Then open `http://127.0.0.1:8000/docs`, or submit a transaction to `POST /predict`. `GET /health` is a lightweight readiness check.
+Open `http://127.0.0.1:8000/` for the demonstration frontend, or `http://127.0.0.1:8000/docs` for the API explorer. The frontend submits transactions to the live prediction API and links to the local dashboards; start the services and port-forwards described below for those links to work. A running Kubernetes release needs a new image and successful rollout before it serves frontend changes. `GET /health` is a lightweight readiness check.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict -H 'content-type: application/json' -d '{

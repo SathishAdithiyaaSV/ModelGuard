@@ -17,3 +17,6 @@ htmlcov/
 .ruff_cache/
 mlruns/
 mlflow.db
+
+# Local assistant settings
+.claude/
