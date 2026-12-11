@@ -116,7 +116,7 @@ def phase_spike(context: str, duration: int, workers: int) -> dict:
 
 
 def phase_trace(context: str, hours: int) -> dict:
-    query = {"size": 0, "query": {"bool": {"filter": [
+    query = {"size": 0, "track_total_hits": True, "query": {"bool": {"filter": [
         {"term": {"prediction.event.keyword": "prediction"}},
         {"range": {"@timestamp": {"gte": f"now-{hours}h"}}}]}},
         "aggs": {"traced": {"filter": {"bool": {
