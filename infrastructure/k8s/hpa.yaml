@@ -9,7 +9,9 @@ spec:
     kind: Rollout
     name: modelguard
   minReplicas: 10
-  maxReplicas: 20
+  # Bounded by the 7 GiB Minikube node: 16 API pods plus ELK, monitoring and
+  # the control plane used 6.5 GiB when measured.
+  maxReplicas: 16
   metrics:
     - type: Resource
       resource:

@@ -51,7 +51,9 @@ def run_load_job(context: str, name: str, image: str, url: str, workers: int, du
                                      "command": ["python", "-m", "app.traffic", "--url", url, "--count", "0",
                                                  "--duration", str(duration), "--workers", str(workers),
                                                  "--report-every", "1000000", "--summary"],
-                                     "resources": {"requests": {"cpu": "1", "memory": "256Mi"}}}]}}},
+                                     "resources": {"requests": {"cpu": "1", "memory": "256Mi"},
+                                                   # A runaway load Job is killed alone instead of starving the node.
+                                                   "limits": {"memory": "512Mi"}}}]}}},
     }
     kubectl(context, "apply", "-f", "-", stdin=json.dumps(job))
     return name

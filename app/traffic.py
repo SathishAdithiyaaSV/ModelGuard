@@ -103,10 +103,11 @@ def main():
         parser.error("count, interval and rate must be nonnegative; workers and amount multiplier positive; anomaly rate in [0, 1]")
     if args.output and args.count == 0:
         parser.error("--output requires a bounded --count")
-    # Same simulated population as training, but an independent seed: live
-    # transactions the model has never seen. A smaller population would differ
-    # in terminal geography and look like drift.
-    data = generate_transactions(n_customers=500, n_terminals=750, days=45, random_state=LIVE_SEED)
+    # Same simulated population as training (customers and terminals), but an
+    # independent seed: live transactions the model has never seen. A smaller
+    # population would differ in terminal geography and look like drift; ten
+    # days keep the generator's memory small on the demo cluster.
+    data = generate_transactions(n_customers=500, n_terminals=750, days=10, random_state=LIVE_SEED)
     if args.count > len(data):
         parser.error(f"simulation produced only {len(data)} transactions")
     rows = data.head(args.count).itertuples(index=False) if args.count else itertools.cycle(list(data.itertuples(index=False)))

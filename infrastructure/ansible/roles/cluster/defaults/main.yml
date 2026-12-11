@@ -1,4 +1,5 @@
 ---
 minikube_profile: modelguard
-minikube_memory: 6144
+# 6 GiB thrashed once the HPA scaled out; see README (Resource budget).
+minikube_memory: 7168
 minikube_cpus: 2
