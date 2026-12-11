@@ -31,12 +31,15 @@ Open these in browser tabs, each from its own terminal:
 
 | Tab | Command | URL |
 | --- | --- | --- |
-| API and frontend | `kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80` | http://127.0.0.1:8000/ |
+| API and frontend | `while true; do kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80; sleep 1; done` | http://127.0.0.1:8000/ |
 | Grafana | `kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000` | http://127.0.0.1:3000/ (dashboards *ModelGuard serving* and *ModelGuard delivery*) |
 | Prometheus alerts | `kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090` | http://127.0.0.1:9090/alerts |
 | Kibana | `kubectl --context modelguard -n modelguard port-forward svc/modelguard-kibana 5601:5601` | http://127.0.0.1:5601/ (dashboard *ModelGuard prediction logs*) |
 | Jenkins | (system service) | http://localhost:8080/job/ModelGuard/ |
 | Argo | `kubectl argo rollouts get rollout modelguard -n modelguard --context modelguard --watch` (plugin optional) | terminal |
+
+A port-forward stays bound to one pod and stops when a release replaces it; the
+loop on the API tab reconnects, so refresh the page after a promotion.
 
 Check that no alert is firing except possibly `ModelGuardCanaryRolledBack` from
 a rehearsal. The drift job has a one-hour cooldown after it triggers; rehearse

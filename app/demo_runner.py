@@ -153,7 +153,7 @@ class Runner:
             self.runs[run.id] = run
             self.latest[scenario] = run.id
         run.add("command", f"$ {display(run.command)}")
-        environment = {**os.environ, "PYTHONUNBUFFERED": "1"}
+        environment = {**os.environ, "PYTHONUNBUFFERED": "1", "MLFLOW_DISABLE_AGENT_HINT": "1"}
         try:
             run.process = subprocess.Popen(run.command, cwd=self.cwd, env=environment, stdout=subprocess.PIPE,
                                            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True,
