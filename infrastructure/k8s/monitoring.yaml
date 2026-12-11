@@ -37,6 +37,8 @@ data:
   prometheus.yml: |
     global:
       scrape_interval: 10s
+    rule_files:
+      - /etc/prometheus/alerts.yml
     scrape_configs:
       - job_name: argo-rollouts
         static_configs:
@@ -59,6 +61,39 @@ data:
             regex: "8000"
           - source_labels: [__meta_kubernetes_pod_label_rollouts_pod_template_hash]
             target_label: revision
+  alerts.yml: |
+    groups:
+      - name: modelguard
+        rules:
+          - alert: ModelGuardDriftDetected
+            expr: max(modelguard_drift_detected) == 1
+            labels: {severity: warning}
+            annotations:
+              summary: Live transactions no longer resemble the training data
+              description: The scheduled drift job found drift; it queues retraining through the canary gate.
+          - alert: ModelGuardCanaryRolledBack
+            expr: max(rollout_info{namespace="modelguard", name="modelguard", phase="Degraded"}) == 1
+            labels: {severity: warning}
+            annotations:
+              summary: The last canary was aborted and traffic returned to the stable model
+          - alert: ModelGuardHighErrorRate
+            expr: sum(rate(modelguard_requests_total{status=~"5.."}[2m])) / clamp_min(sum(rate(modelguard_requests_total[2m])), 1e-9) > 0.05
+            for: 1m
+            labels: {severity: critical}
+            annotations:
+              summary: More than 5% of prediction requests fail
+          - alert: ModelGuardHighLatency
+            expr: histogram_quantile(0.95, sum by (le) (rate(modelguard_request_duration_seconds_bucket[5m]))) > 0.25
+            for: 2m
+            labels: {severity: warning}
+            annotations:
+              summary: Prediction p95 latency is above 250 ms
+          - alert: ModelGuardNoTraffic
+            expr: sum(rate(modelguard_requests_total[5m])) == 0
+            for: 5m
+            labels: {severity: warning}
+            annotations:
+              summary: No live predictions; canary analyses and drift checks cannot decide
 ---
 apiVersion: apps/v1
 kind: Deployment

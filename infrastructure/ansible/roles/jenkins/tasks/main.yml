@@ -1,0 +1,35 @@
+---
+# Host-level CI server setup. Credentials (GitHub, Docker Hub, kubeconfig,
+# Vault recovery) are created in Jenkins by an administrator, never here.
+- name: Ensure Jenkins can run Docker builds
+  ansible.builtin.user:
+    name: "{{ jenkins_user }}"
+    groups: docker
+    append: true
+  notify: Restart Jenkins
+
+- name: Ensure Jenkins is running and starts at boot
+  ansible.builtin.service:
+    name: jenkins
+    state: started
+    enabled: true
+
+- name: Create ModelGuard job directories
+  ansible.builtin.file:
+    path: "{{ jenkins_home }}/jobs/{{ item.name }}"
+    state: directory
+    owner: "{{ jenkins_user }}"
+    group: "{{ jenkins_user }}"
+    mode: "0755"
+  loop: "{{ jenkins_jobs }}"
+
+- name: Install job definitions without replacing existing jobs
+  ansible.builtin.copy:
+    src: "{{ project_root }}/{{ item.config }}"
+    dest: "{{ jenkins_home }}/jobs/{{ item.name }}/config.xml"
+    owner: "{{ jenkins_user }}"
+    group: "{{ jenkins_user }}"
+    mode: "0644"
+    force: false
+  loop: "{{ jenkins_jobs }}"
+  notify: Restart Jenkins

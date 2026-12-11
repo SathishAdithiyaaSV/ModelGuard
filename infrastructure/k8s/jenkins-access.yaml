@@ -37,6 +37,21 @@ rules:
   - apiGroups: [""]
     resources: [pods/portforward]
     verbs: [create]
+  # Release watcher: rollback reason and blast radius.
+  - apiGroups: [argoproj.io]
+    resources: [analysisruns]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  # Promotion moves the traffic generator to the promoted release image.
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [modelguard-traffic]
+    verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

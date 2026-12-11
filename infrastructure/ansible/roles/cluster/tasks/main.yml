@@ -1,0 +1,30 @@
+---
+- name: Check the Minikube cluster
+  ansible.builtin.command:
+    argv: [minikube, status, -p, "{{ minikube_profile }}", --output, json]
+  register: minikube_status
+  changed_when: false
+  failed_when: false
+
+- name: Start the Minikube cluster when it is not running
+  ansible.builtin.command:
+    argv: [minikube, start, -p, "{{ minikube_profile }}", --driver=docker, "--memory={{ minikube_memory }}", "--cpus={{ minikube_cpus }}"]
+  when: minikube_status.rc != 0 or (minikube_status.stdout | from_json).Host != 'Running'
+  changed_when: true
+
+- name: List Minikube addons
+  ansible.builtin.command:
+    argv: [minikube, -p, "{{ minikube_profile }}", addons, list, --output, json]
+  register: minikube_addons
+  changed_when: false
+
+- name: Enable metrics-server for the HPA
+  ansible.builtin.command:
+    argv: [minikube, -p, "{{ minikube_profile }}", addons, enable, metrics-server]
+  when: (minikube_addons.stdout | from_json)['metrics-server'].Status != 'enabled'
+  changed_when: true
+
+- name: Wait for the Kubernetes API
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", wait, --for=condition=Ready, node, --all, --timeout=180s]
+  changed_when: false

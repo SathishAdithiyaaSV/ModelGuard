@@ -1,0 +1,21 @@
+---
+# Host services outside the cluster: Jenkins (system service) and the MLflow /
+# delivery-metrics Compose stack. Requires sudo: ansible-playbook -K -i localhost, platform.yml
+- name: Configure ModelGuard CI and tracking services on the host
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    project_root: "{{ playbook_dir }}/../.."
+  roles:
+    - role: jenkins
+      become: true
+  tasks:
+    - name: Start MLflow and the delivery-metrics exporter
+      ansible.builtin.command:
+        argv: [docker, compose, --project-directory, "{{ project_root }}", --profile, metrics, up, -d]
+      environment:
+        # Docker gateway that Minikube's Prometheus scrapes; change on other hosts.
+        MODELGUARD_METRICS_BIND: "{{ metrics_bind | default('192.168.58.1') }}"
+      register: compose_result
+      changed_when: "'Started' in compose_result.stderr or 'Created' in compose_result.stderr"

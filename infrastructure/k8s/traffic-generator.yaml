@@ -1,0 +1,32 @@
+# The simulated payment system: a continuous stream of SynCCFD transactions.
+# Canary analysis replays live requests, so releases need this running.
+# Scenarios reconfigure it with `python -m app.scenario` (kubectl set env).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: modelguard-traffic
+  namespace: modelguard
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: modelguard-traffic}
+  template:
+    metadata:
+      labels: {app: modelguard-traffic}
+    spec:
+      serviceAccountName: modelguard-runtime
+      containers:
+        - name: generator
+          # Jenkins moves this to each promoted release image.
+          image: modelguard:tools
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, app.traffic, --count, "0", --report-every, "60"]
+          env:
+            - {name: TRAFFIC_URL, value: http://modelguard}
+            - {name: TRAFFIC_RATE, value: "5"}
+            - {name: TRAFFIC_WORKERS, value: "2"}
+            - {name: TRAFFIC_AMOUNT_MULTIPLIER, value: "1.0"}
+            - {name: TRAFFIC_ANOMALY_RATE, value: "0.0"}
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 768Mi}

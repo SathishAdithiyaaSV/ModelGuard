@@ -21,10 +21,19 @@
       changed_when: false
 
     - name: Refuse to replace a release already in progress
+      # A rollout whose last candidate was aborted is Degraded but fully served
+      # by its stable revision; a new candidate may replace the aborted one.
+      vars:
+        status: "{{ (current_rollout.stdout | from_json).status }}"
+        replicas: "{{ (current_rollout.stdout | from_json).spec.replicas }}"
       ansible.builtin.assert:
         that:
-          - (current_rollout.stdout | from_json).status.phase == 'Healthy'
-        fail_msg: Existing rollout is not healthy; resolve or promote it before deploying another candidate.
+          - >-
+            status.phase == 'Healthy' or
+            (status.abort | default(false) and status.phase == 'Degraded'
+             and (status.updatedReplicas | default(0) | int) == 0
+             and (status.availableReplicas | default(0) | int) >= (replicas | int))
+        fail_msg: Existing rollout is not healthy or still has a candidate in progress; resolve it before deploying another candidate.
 
     - name: Require the live-analysis rollout configuration
       ansible.builtin.assert:

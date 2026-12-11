@@ -1,0 +1,19 @@
+---
+- name: Apply Prometheus (scrape config and alert rules) and Grafana (dashboards)
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/{{ item.file }}"]
+  loop:
+    - {file: monitoring.yaml, deployment: modelguard-prometheus}
+    - {file: grafana.yaml, deployment: modelguard-grafana}
+  register: monitoring_result
+  changed_when: "'created' in monitoring_result.stdout or 'configured' in monitoring_result.stdout"
+
+# Configuration is mounted from ConfigMaps (Grafana via subPath), which running
+# pods do not reload; restart the component when its manifest changed.
+- name: Restart monitoring components whose configuration changed
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", -n, modelguard, rollout, restart, "deployment/{{ item.item.deployment }}"]
+  loop: "{{ monitoring_result.results }}"
+  loop_control: {label: "{{ item.item.deployment }}"}
+  when: "'configmap' in item.stdout and 'configured' in item.stdout"
+  changed_when: true

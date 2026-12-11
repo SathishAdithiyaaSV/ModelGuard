@@ -19,9 +19,44 @@
   when: grafana_secret.rc != 0
   no_log: true
 
-- name: Apply ModelGuard Services and stable rollout
+- name: Apply ModelGuard Services, analysis template, autoscaling and access control
   ansible.builtin.command:
     argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, "{{ project_root }}/infrastructure/k8s/{{ item }}"]
-  loop: [services.yaml, traffic-pvc.yaml, runtime-service-account.yaml, analysis.yaml, rollout.yaml, monitoring.yaml, hpa.yaml, grafana.yaml, jenkins-access.yaml, drift-cronjob.yaml]
+  loop: [services.yaml, traffic-pvc.yaml, runtime-service-account.yaml, analysis.yaml, hpa.yaml, jenkins-access.yaml]
   register: modelguard_result
   changed_when: "'created' in modelguard_result.stdout or 'configured' in modelguard_result.stdout"
+
+# The release pipeline owns the images of the rollout, drift job and traffic
+# generator (and the drift job's suspend flag). Re-applying the bootstrap
+# placeholders would start an unintended canary of an old image, so the live
+# values are read first and kept.
+- name: Read release-owned live state
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", -n, modelguard, get, "{{ item }}", -o, json]
+  loop: [rollout/modelguard, cronjob/modelguard-drift, deployment/modelguard-traffic]
+  register: live_state
+  changed_when: false
+  failed_when: live_state.rc != 0 and 'NotFound' not in live_state.stderr
+
+- name: Keep live release images
+  ansible.builtin.set_fact:
+    live_rollout_image: "{{ (live_state.results[0].stdout | from_json).spec.template.spec.containers[0].image if live_state.results[0].rc == 0 else 'modelguard:stable' }}"
+    live_judge_image: "{{ (live_state.results[0].stdout | from_json).spec.template.metadata.annotations.judgeimage | default('modelguard:stable') if live_state.results[0].rc == 0 else 'modelguard:stable' }}"
+    live_drift_image: "{{ (live_state.results[1].stdout | from_json).spec.jobTemplate.spec.template.spec.containers[0].image if live_state.results[1].rc == 0 else 'modelguard:stable' }}"
+    live_drift_suspend: "{{ ((live_state.results[1].stdout | from_json).spec.suspend if live_state.results[1].rc == 0 else true) | string | lower }}"
+    live_traffic_image: "{{ (live_state.results[2].stdout | from_json).spec.template.spec.containers[0].image if live_state.results[2].rc == 0 else 'modelguard:tools' }}"
+
+- name: Apply the rollout, drift job and traffic generator with their live images
+  ansible.builtin.command:
+    argv: [kubectl, --context, "{{ kubectl_context }}", apply, -f, -]
+    stdin: "{{ item.manifest }}"
+  loop:
+    - name: rollout
+      manifest: "{{ lookup('ansible.builtin.file', project_root ~ '/infrastructure/k8s/rollout.yaml') | regex_replace('judgeimage: modelguard:stable', 'judgeimage: ' ~ live_judge_image) | regex_replace('image: modelguard:stable', 'image: ' ~ live_rollout_image) }}"
+    - name: drift
+      manifest: "{{ lookup('ansible.builtin.file', project_root ~ '/infrastructure/k8s/drift-cronjob.yaml') | regex_replace('image: modelguard:stable', 'image: ' ~ live_drift_image) | regex_replace('suspend: true', 'suspend: ' ~ (live_drift_suspend | string | lower)) }}"
+    - name: traffic
+      manifest: "{{ lookup('ansible.builtin.file', project_root ~ '/infrastructure/k8s/traffic-generator.yaml') | regex_replace('image: modelguard:tools', 'image: ' ~ live_traffic_image) }}"
+  loop_control: {label: "{{ item.name }}"}
+  register: release_owned_result
+  changed_when: "'created' in release_owned_result.stdout or 'configured' in release_owned_result.stdout"

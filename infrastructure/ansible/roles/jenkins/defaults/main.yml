@@ -1,0 +1,6 @@
+---
+jenkins_home: /var/lib/jenkins
+jenkins_user: jenkins
+jenkins_jobs:
+  - {name: ModelGuard, config: deploy/jenkins-job.xml}
+  - {name: ModelGuardVault, config: deploy/jenkins-vault-job.xml}

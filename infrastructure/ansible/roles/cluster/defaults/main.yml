@@ -1,0 +1,4 @@
+---
+minikube_profile: modelguard
+minikube_memory: 6144
+minikube_cpus: 2
