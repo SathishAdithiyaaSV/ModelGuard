@@ -233,7 +233,8 @@ minikube start -p modelguard --driver=docker --memory=7168 --cpus=2
 docker build -t modelguard:mlops .
 docker build -f Dockerfile.release --build-context model=artifacts --build-arg GIT_SHA="$(git rev-parse HEAD)" -t modelguard:stable .
 docker tag modelguard:stable modelguard:canary
-docker image save modelguard:stable modelguard:canary | docker exec -i modelguard ctr -n k8s.io images import -
+docker tag modelguard:stable modelguard:tools        # bootstrap image of the traffic generator
+docker image save modelguard:stable modelguard:canary modelguard:tools | docker exec -i modelguard ctr -n k8s.io images import -
 ansible-playbook -i localhost, infrastructure/ansible/site.yml
 kubectl --context modelguard -n modelguard get rollout modelguard -w
 ```
