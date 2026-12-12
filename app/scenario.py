@@ -58,8 +58,16 @@ def queue_release(context, variant):
                                "env": [{"name": "JENKINS_URL", "valueFrom": {"configMapKeyRef": {"name": "modelguard-runtime", "key": "jenkins-url"}}},
                                        {"name": "VAULT_ADDR", "value": "http://modelguard-vault:8200"}]}]}}}}
     kubectl(context, "apply", "-f", "-", stdin=json.dumps(job))
-    kubectl(context, "wait", "--for=condition=complete", f"job/{name}", "--timeout=120s")
+    note(f"Waiting for Job {name} to queue the Jenkins build")
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        status = json.loads(kubectl(context, "get", "job", name, "-o", "json", echo=False)).get("status", {})
+        if status.get("succeeded") or status.get("failed"):
+            break
+        time.sleep(2)
     print(kubectl(context, "logs", f"job/{name}").strip(), flush=True)
+    if not status.get("succeeded"):
+        raise SystemExit(f"# Job {name} did not queue the build; see its log above")
 
 
 def main():

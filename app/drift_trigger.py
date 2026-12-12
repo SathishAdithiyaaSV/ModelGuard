@@ -26,6 +26,18 @@ def vault_credentials(address: str, role: str, jwt_path: str) -> tuple[str, str]
     return data["username"], data["api_token"]
 
 
+def require_queued(response: httpx.Response, what: str = "build") -> str:
+    """Return the queue item URL of an accepted Jenkins build request.
+
+    Jenkins answers 201 for a new queue item and may answer 303 pointing at the
+    queue item instead; both mean the build is queued.
+    """
+    location = response.headers.get("Location", "")
+    if response.status_code in (200, 201, 202) or (response.status_code in (302, 303) and "/queue/item/" in location):
+        return location
+    raise RuntimeError(f"Jenkins did not accept the {what}: HTTP {response.status_code} {location}".rstrip())
+
+
 def suggested_multiplier(baseline: pd.DataFrame, current: pd.DataFrame) -> float:
     baseline_median = float(baseline["TX_AMOUNT"].median())
     current_median = float(current["TX_AMOUNT"].median())
@@ -58,9 +70,7 @@ def _run(database: str, baseline_path: str, url: str, user: str, token: str, bas
         multiplier = max(0.25, min(4.0, baseline_multiplier * suggested_multiplier(baseline, current)))
         endpoint = url.rstrip("/") + "/job/ModelGuard/buildWithParameters"
         response = httpx.post(endpoint, auth=(user, token), data={"AMOUNT_MULTIPLIER": str(multiplier), "DRIFT_DETECTED_AT": str(now)}, timeout=10, follow_redirects=False)
-        response.raise_for_status()
-        if response.status_code not in (200, 201, 202):
-            raise RuntimeError(f"Jenkins did not accept retraining: HTTP {response.status_code}")
+        require_queued(response, "retraining")
         db.execute("INSERT INTO drift_triggers (timestamp) VALUES (?)", (now,))
     return {"result": "triggered", "amount_multiplier": multiplier, "samples": len(samples), "features": result["features"]}
 

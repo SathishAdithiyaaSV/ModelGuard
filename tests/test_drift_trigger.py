@@ -1,6 +1,6 @@
 import pandas as pd
 
-from app.drift_trigger import run, vault_credentials
+from app.drift_trigger import require_queued, run, vault_credentials
 from app.features import FEATURE_COLUMNS
 from app.observations import record
 
@@ -19,6 +19,7 @@ def test_drift_queues_one_retraining_then_respects_cooldown(tmp_path, monkeypatc
 
     class Response:
         status_code = 201
+        headers = {"Location": "http://jenkins/queue/item/1/"}
         def raise_for_status(self):
             pass
 
@@ -53,3 +54,15 @@ def test_vault_kubernetes_auth_reads_only_expected_secret(tmp_path, monkeypatch)
     monkeypatch.setattr("app.drift_trigger.httpx.post", login)
     monkeypatch.setattr("app.drift_trigger.httpx.get", secret)
     assert vault_credentials("http://vault", "modelguard-drift", str(jwt_path)) == ("jenkins", "api-token")
+
+
+def test_jenkins_queue_answers_are_accepted():
+    import httpx
+    import pytest
+    queued = httpx.Response(201, headers={"Location": "http://jenkins/queue/item/9/"})
+    redirected = httpx.Response(303, headers={"Location": "http://jenkins/queue/item/767/"})
+    assert require_queued(queued) == "http://jenkins/queue/item/9/"
+    assert require_queued(redirected) == "http://jenkins/queue/item/767/"
+    for refused in (httpx.Response(403), httpx.Response(302, headers={"Location": "http://jenkins/login"})):
+        with pytest.raises(RuntimeError):
+            require_queued(refused)

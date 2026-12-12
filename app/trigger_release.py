@@ -11,7 +11,7 @@ import time
 
 import httpx
 
-from app.drift_trigger import vault_credentials
+from app.drift_trigger import require_queued, vault_credentials
 from app.train import VARIANTS
 
 
@@ -29,11 +29,12 @@ def main():
     response = httpx.post(args.jenkins_url.rstrip("/") + "/job/ModelGuard/buildWithParameters", auth=(user, token),
                           data={"MODEL_VARIANT": args.variant, "AMOUNT_MULTIPLIER": str(args.amount_multiplier)},
                           timeout=10, follow_redirects=False)
-    response.raise_for_status()
-    if response.status_code not in (200, 201, 202):
-        raise SystemExit(f"Jenkins did not accept the build: HTTP {response.status_code}")
+    try:
+        queue_item = require_queued(response)
+    except RuntimeError as error:
+        raise SystemExit(str(error)) from None
     print(json.dumps({"event": "release_queued", "variant": args.variant, "queued_at": time.time(),
-                      "queue_item": response.headers.get("Location")}))
+                      "queue_item": queue_item}))
 
 
 if __name__ == "__main__":
