@@ -69,7 +69,7 @@ def transaction_to_features(transaction: dict[str, Any], policy: str = "robust")
         "TX_AMOUNT": float(transaction["tx_amount"]),
         "TX_TYPE_CNP": cnp,
         "HOUR": float(timestamp.hour),
-        "DAY_OF_WEEK": float(timestamp.dayofweek),
+        "DAY_OF_WEEK": float(timestamp.day_of_week),
         "TERMINAL_ID": float(transaction["terminal_id"]),
         "MERCHANT_ID": float(transaction["merchant_id"]),
         "BILL_TERM_DISTANCE_KM": _haversine_km(bill_lat, bill_lon, term_lat, term_lon),
