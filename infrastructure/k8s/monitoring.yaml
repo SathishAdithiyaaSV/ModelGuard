@@ -72,7 +72,8 @@ data:
               summary: Live transactions no longer resemble the training data
               description: The scheduled drift job found drift; it queues retraining through the canary gate.
           - alert: ModelGuardCanaryRolledBack
-            expr: max(rollout_info{namespace="modelguard", name="modelguard", phase="Degraded"}) == 1
+            # Argo's metric names an aborted rollout "Abort" (the Rollout's status.phase says "Degraded").
+            expr: max(rollout_info{namespace="modelguard", name="modelguard", phase="Abort"}) == 1
             labels: {severity: warning}
             annotations:
               summary: The last canary was aborted and traffic returned to the stable model
