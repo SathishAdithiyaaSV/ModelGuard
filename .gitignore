@@ -20,3 +20,6 @@ mlflow.db
 
 # Local assistant settings
 .claude/
+
+# Course requirements and registration form (kept local)
+arch/
