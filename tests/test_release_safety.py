@@ -33,6 +33,51 @@ def test_judge_rejects_server_errors():
     assert judge(baseline, broken)["result"] == "fail"
 
 
+OK = Observation(200, 0.01, 0.1, False)
+FAILED = Observation(500, 0.01, None, None)
+
+
+def test_judge_does_not_blame_canary_for_requests_both_revisions_fail():
+    # 20% of requests are bad input that both revisions reject: no evidence against the canary.
+    both = [FAILED] * 12 + [OK] * 48
+    result = judge(both, both)
+    assert result["result"] == "pass" and result["only_canary_failed"] == 0
+
+
+def test_judge_waits_on_few_canary_errors_and_fails_once_significant():
+    # 3 of 33 canary-only errors (9%): large, but p = 0.5**3 = 0.125 is not yet evidence.
+    stable = [OK] * 33
+    few = [FAILED] * 3 + [OK] * 30
+    result = judge(stable, few)
+    assert result["result"] == "wait" and result["checks"]["errors"] is None
+    # 6 of 40 (15%, the brittle canary's rate): p = 0.5**6 = 0.016 < 0.05.
+    stable, many = [OK] * 40, [FAILED] * 6 + [OK] * 34
+    result = judge(stable, many)
+    assert result["result"] == "fail" and result["reason"] == "canary error rate"
+    assert result["error_pvalue"] == pytest.approx(0.5 ** 6)
+
+
+def test_judge_ignores_a_negligible_error_difference():
+    # 1 canary-only error in 60 requests (1.7%) is below the 2-point effect size.
+    assert judge([OK] * 60, [FAILED] + [OK] * 59)["result"] == "pass"
+
+
+def test_judge_fails_a_canary_above_the_error_ceiling_immediately():
+    result = judge([OK] * 30, [FAILED] * 9 + [OK] * 21)
+    assert result["result"] == "fail" and result["reason"] == "canary error rate above ceiling"
+
+
+def test_judge_latency_is_robust_to_outliers_but_catches_consistent_slowdowns():
+    latencies = [0.010 + 0.001 * (i % 5) for i in range(40)]
+    stable = [Observation(200, t, 0.1, False) for t in latencies]
+    # One 2-second pause on the canary moves its p95 but not the typical request.
+    outlier = [Observation(200, t, 0.1, False) for t in latencies[:-1]] + [Observation(200, 2.0, 0.1, False)]
+    assert judge(stable, outlier)["result"] == "pass"
+    slow = [Observation(200, 3 * t, 0.1, False) for t in latencies]
+    result = judge(stable, slow)
+    assert result["result"] == "fail" and result["checks"]["latency"] is False
+
+
 def test_drift_waits_and_detects_distribution_shift():
     baseline = pd.DataFrame({column: [1.0] * 100 for column in FEATURE_COLUMNS})
     shifted = baseline.copy()
