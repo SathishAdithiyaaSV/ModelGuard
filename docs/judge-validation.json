@@ -1,0 +1,397 @@
+[
+  {
+    "run": "good-1",
+    "image": "modelguard:stat-good-1",
+    "expected": "promoted",
+    "outcome": "promoted",
+    "ok": true,
+    "duration_s": 154,
+    "detect_s": null,
+    "restore_s": null,
+    "failure_reason": null,
+    "blast_radius": null,
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-968945875-2-2",
+        "phase": "Successful",
+        "job": "cfb90036-e8db-42c5-9724-31659c3625da.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.003126516000520496,
+          "median_latency_canary": 0.0030727844996363274,
+          "latency_pvalue": 0.7268673705442232,
+          "p95_stable": 0.004397115500432846,
+          "p95_canary": 0.003799884949967236,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 1.0,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      },
+      {
+        "analysisrun": "modelguard-968945875-2-5",
+        "phase": "Successful",
+        "job": "b50c9ffa-63bd-4e98-a361-157ac172dcc6.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.003424300500228128,
+          "median_latency_canary": 0.0033241655000892933,
+          "latency_pvalue": 0.9061580479132925,
+          "p95_stable": 0.0037263153006279024,
+          "p95_canary": 0.003842621148942271,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 1.0,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  },
+  {
+    "run": "bad-1",
+    "image": "modelguard:stat-bad-1",
+    "expected": "rolled back",
+    "outcome": "rolled back",
+    "ok": true,
+    "duration_s": 62,
+    "detect_s": 51,
+    "restore_s": 61,
+    "failure_reason": "judge",
+    "blast_radius": "26/283",
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-7647c79885-3-2",
+        "phase": "Failed",
+        "job": "aacc7715-3cac-4fb8-940e-b4dce8ccab28.judge.1",
+        "verdict": {
+          "result": "fail",
+          "reason": "canary error rate",
+          "checks": {
+            "errors": false
+          },
+          "error_rate": 0.2,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 10,
+          "only_stable_failed": 0,
+          "error_pvalue": 0.0009765625,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  },
+  {
+    "run": "good-2",
+    "image": "modelguard:stat-good-2",
+    "expected": "promoted",
+    "outcome": "promoted",
+    "ok": true,
+    "duration_s": 154,
+    "detect_s": null,
+    "restore_s": null,
+    "failure_reason": null,
+    "blast_radius": null,
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-869d9d7699-4-2",
+        "phase": "Successful",
+        "job": "8b5ca861-ee0a-491e-9791-1eea30b7d2a0.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.003534118499374017,
+          "median_latency_canary": 0.003552073500031838,
+          "latency_pvalue": 0.2605125584310217,
+          "p95_stable": 0.00616300189994945,
+          "p95_canary": 0.005804055949374739,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 1.0,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      },
+      {
+        "analysisrun": "modelguard-869d9d7699-4-5",
+        "phase": "Successful",
+        "job": "5577e307-163a-4299-b859-ab4ef88468eb.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.003595017000407097,
+          "median_latency_canary": 0.0034892529984063003,
+          "latency_pvalue": 0.7332144431090919,
+          "p95_stable": 0.004635653400509909,
+          "p95_canary": 0.004692791848719935,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 1.0,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  },
+  {
+    "run": "bad-2",
+    "image": "modelguard:stat-bad-2",
+    "expected": "rolled back",
+    "outcome": "rolled back",
+    "ok": true,
+    "duration_s": 62,
+    "detect_s": 51,
+    "restore_s": 61,
+    "failure_reason": "judge",
+    "blast_radius": "24/280",
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-57f5967fcf-5-2",
+        "phase": "Failed",
+        "job": "14bfc814-a3e7-4e76-a01b-a97386703e81.judge.1",
+        "verdict": {
+          "result": "fail",
+          "reason": "canary error rate",
+          "checks": {
+            "errors": false
+          },
+          "error_rate": 0.18,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 9,
+          "only_stable_failed": 0,
+          "error_pvalue": 0.001953125,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  },
+  {
+    "run": "drift-1",
+    "image": "modelguard:stat-drift-1",
+    "expected": "promoted",
+    "outcome": "promoted",
+    "ok": true,
+    "duration_s": 154,
+    "detect_s": null,
+    "restore_s": null,
+    "failure_reason": null,
+    "blast_radius": null,
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-846c44d4b5-6-2",
+        "phase": "Successful",
+        "job": "cd3f521c-fcaf-4bc5-b680-260e1ffb4a94.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.003533365499606589,
+          "median_latency_canary": 0.0036527130014292197,
+          "latency_pvalue": 0.08444035876781619,
+          "p95_stable": 0.004352125549849006,
+          "p95_canary": 0.004372576651985582,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 0.49446307941274437,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      },
+      {
+        "analysisrun": "modelguard-846c44d4b5-6-5",
+        "phase": "Successful",
+        "job": "25062191-7df6-4669-8f91-273849406b8d.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 49,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.0036043550026079174,
+          "median_latency_canary": 0.003504243999486789,
+          "latency_pvalue": 0.9545127463036831,
+          "p95_stable": 0.005948189199989422,
+          "p95_canary": 0.0049671048000163864,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 0.6596340749925029,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  },
+  {
+    "run": "good-3",
+    "image": "modelguard:stat-good-3",
+    "expected": "promoted",
+    "outcome": "promoted",
+    "ok": true,
+    "duration_s": 154,
+    "detect_s": null,
+    "restore_s": null,
+    "failure_reason": null,
+    "blast_radius": null,
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-7bdd57df4c-7-2",
+        "phase": "Successful",
+        "job": "bb6e344a-6481-4980-baa3-1e80a17cd06d.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.0031309860005421797,
+          "median_latency_canary": 0.0031462255010410445,
+          "latency_pvalue": 0.4278741584397894,
+          "p95_stable": 0.006944702600412705,
+          "p95_canary": 0.005326361401057509,
+          "flag_rate_delta": 0.04,
+          "flag_pvalue": 0.5,
+          "ks_pvalue": 0.993129090056632,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      },
+      {
+        "analysisrun": "modelguard-7bdd57df4c-7-5",
+        "phase": "Successful",
+        "job": "85cada11-8189-4f23-83f9-caff103cadec.judge.1",
+        "verdict": {
+          "result": "pass",
+          "checks": {
+            "errors": true,
+            "latency": true,
+            "flag_rate": true,
+            "score_distribution": true
+          },
+          "requests": 50,
+          "error_rate": 0.0,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 0,
+          "only_stable_failed": 0,
+          "error_pvalue": 1.0,
+          "median_latency_stable": 0.0036347245004435536,
+          "median_latency_canary": 0.003622831498432788,
+          "latency_pvalue": 0.9552809487611063,
+          "p95_stable": 0.004968111151174524,
+          "p95_canary": 0.00542276244959794,
+          "flag_rate_delta": 0.0,
+          "flag_pvalue": 1.0,
+          "ks_pvalue": 0.8229769768874869,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  },
+  {
+    "run": "bad-3",
+    "image": "modelguard:stat-bad-3",
+    "expected": "rolled back",
+    "outcome": "rolled back",
+    "ok": true,
+    "duration_s": 62,
+    "detect_s": 51,
+    "restore_s": 61,
+    "failure_reason": "judge",
+    "blast_radius": "24/306",
+    "verdicts": [
+      {
+        "analysisrun": "modelguard-54c6b9c96f-8-2",
+        "phase": "Failed",
+        "job": "ee05470a-9691-4c69-b348-a78ba8686f96.judge.1",
+        "verdict": {
+          "result": "fail",
+          "reason": "canary error rate",
+          "checks": {
+            "errors": false
+          },
+          "error_rate": 0.16,
+          "stable_error_rate": 0.0,
+          "only_canary_failed": 8,
+          "only_stable_failed": 0,
+          "error_pvalue": 0.00390625,
+          "canary_url": "http://modelguard-canary",
+          "stable_url": "http://modelguard-stable"
+        }
+      }
+    ]
+  }
+]
