@@ -28,7 +28,97 @@ Known limitations and open items:
 * **Resources:** the stack needs a 7 GiB Minikube node; 6 GiB exhausted memory during a load test (see *Resource budget*).
 * **Team process:** branches, cross-reviewed pull requests, the final report and the recorded demo are the team's responsibility; see `docs/`.
 
-### Check the existing local installation
+## Start everything
+
+For the existing local installation, for example after a reboot. Run from the repository root. A fresh installation first needs *Requirements and first-time setup* below.
+
+### What starts by itself
+
+| Component | After a reboot |
+| --- | --- |
+| Jenkins, Docker | Start automatically (enabled system services) |
+| MLflow and the delivery-metrics exporter | Start automatically once started with Docker Compose (`restart: unless-stopped`) |
+| Minikube cluster | **Start it yourself** (step 1) |
+| Grafana, Prometheus, Elasticsearch, Logstash, Kibana, Fluent Bit, Vault, the API, the traffic generator, the drift CronJob | Start automatically with the cluster, 3–5 minutes after `minikube start` |
+| Vault unseal | Automatic: the `ModelGuardVault` Jenkins job unseals Vault within 5 minutes |
+| Port-forwards to the browser | **Start them yourself** (step 3) |
+| Demo runner for the frontend's scenario buttons | **Start it yourself** (step 4) |
+
+### 1. Services and cluster
+
+```bash
+sudo systemctl start jenkins                                                  # only if it is not running
+MODELGUARD_METRICS_BIND=192.168.58.1 docker compose --profile metrics up -d   # MLflow and exporter
+minikube start -p modelguard                                                  # node needs 7 GiB (see Resource budget)
+```
+
+### 2. Wait for the cluster
+
+```bash
+source ~/.globalvenv/bin/activate              # or your project virtual environment
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+kubectl --context modelguard -n modelguard get pods     # repeat until all are Running or Completed
+python -m app.scenario status                           # rollout Healthy 10/10, generator multiplier 1.0, anomaly 0.0
+```
+
+Wait 5 minutes after a cluster restart before running the bad-release or drift scenarios, so the Vault job has unsealed Vault.
+
+### 3. Port-forwards (one terminal each, keep them open)
+
+```bash
+# API and frontend; the loop reconnects when a release replaces the pod
+while true; do kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80; sleep 1; done
+kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000
+kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090
+kubectl --context modelguard -n modelguard port-forward svc/modelguard-kibana 5601:5601
+```
+
+### 4. Demo runner (one terminal, keep it open)
+
+```bash
+source ~/.globalvenv/bin/activate
+export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
+python -m app.demo_runner
+```
+
+### 5. Open
+
+| Service | URL |
+| --- | --- |
+| Frontend with scenario buttons | http://127.0.0.1:8000/ |
+| Jenkins | http://localhost:8080/job/ModelGuard/ |
+| MLflow | http://localhost:5000/ |
+| Grafana (user `admin`) | http://127.0.0.1:3000/ |
+| Prometheus alerts | http://127.0.0.1:9090/alerts |
+| Kibana | http://127.0.0.1:5601/ |
+
+Grafana password:
+
+```bash
+kubectl --context modelguard -n modelguard get secret modelguard-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+```
+
+### Health check
+
+* The frontend header shows **API online** and the scenarios section shows **Runner online**.
+* *Cluster status* in the frontend shows the rollout `Healthy`, `TRAFFIC_AMOUNT_MULTIPLIER=1.0`, `TRAFFIC_ANOMALY_RATE=0.0` and the HPA at 10 pods.
+* No Prometheus alert is firing (`ModelGuardCanaryRolledBack` after a bad-release rehearsal is expected).
+* After a drift scenario, the drift job does not retrain again for one hour.
+
+## Stop everything
+
+1. Stop the demo runner and each port-forward with Ctrl+C in its terminal (stop the port-forward loop with Ctrl+C twice, or close the terminal). Stopping the runner does not stop a scenario's Jenkins build; let a running release finish, or abort it in Jenkins.
+2. Stop the services without deleting their data:
+
+```bash
+minikube stop -p modelguard                   # stops the cluster and everything in it
+docker compose --profile metrics stop         # MLflow and exporter
+sudo systemctl stop jenkins                   # optional
+```
+
+`minikube stop` keeps the cluster, its rollout and loaded images; `docker compose stop` keeps the MLflow volume. Avoid `docker compose down -v` and `minikube delete`, which delete MLflow runs and models, and the whole cluster. Jenkins starts again at boot. A Compose service stopped with `docker compose stop` stays stopped until you start it again (step 1 above).
+
+## Check the existing local installation
 
 ```bash
 sudo systemctl status jenkins --no-pager
@@ -39,7 +129,7 @@ python -m app.scenario status
 python -m app.delivery_metrics report   # with MLFLOW_TRACKING_URI=http://127.0.0.1:5000
 ```
 
-`kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80` exposes the API and demonstration frontend at `http://127.0.0.1:8000/`. The existing Jenkins jobs are `ModelGuard` and `ModelGuardVault`. Local credentials, Vault recovery material, MLflow data and Kubernetes state are not in the repository; a fresh installation requires the setup below.
+The port-forwards in *Start everything* expose the API, frontend and dashboards. The existing Jenkins jobs are `ModelGuard` and `ModelGuardVault`. Local credentials, Vault recovery material, MLflow data and Kubernetes state are not in the repository; a fresh installation requires the setup below.
 
 ## Requirements and first-time setup
 
@@ -162,15 +252,7 @@ The image import command above uses the Minikube Docker driver and streams both 
 
 ## Stop services
 
-Stop the local API with Ctrl+C in its terminal and stop any port-forward the same way. Stop the remaining services without deleting their data:
-
-```bash
-minikube stop -p modelguard
-docker compose --profile metrics stop
-sudo systemctl stop jenkins
-```
-
-To resume, start Jenkins, MLflow and Minikube as described above. `docker compose stop` preserves the MLflow volume, and `minikube stop` preserves the cluster and its rollout state. Avoid `docker compose down -v` if you want to keep MLflow runs and registered models.
+See *Stop everything* near the top of this file.
 
 ## Release safety and monitoring
 
