@@ -146,8 +146,8 @@ Notes on these numbers:
 * The spike throughput (83 requests/s from one load client) is below a single
   pod's capacity, so the load client and CPU contention during pod start-up, not
   the API, limited it; 57 of about 20,000 requests failed during scale-out.
-* Lead time includes up to two minutes of SCM polling because Jenkins is not
-  publicly reachable for a GitHub webhook.
+* Lead time for builds before the GitHub webhook was added includes up to two
+  minutes of SCM polling; later builds start within seconds of the push.
 
 ## 7. Incidents found during measurement
 
@@ -179,7 +179,9 @@ Notes on these numbers:
 
 ## 9. Limitations and future work
 
-* GitHub webhook delivery needs a public HTTPS endpoint for Jenkins; polling is used.
+* GitHub reaches the local Jenkins through an ngrok tunnel restricted to
+  `POST /github-webhook/`; a free ngrok URL can change on restart, which needs
+  the webhook URL updated in GitHub. A hosted Jenkins would remove the tunnel.
 * Manifests are applied with Ansible and `kubectl`; a Helm chart was planned but not adopted.
 * Real fraud labels and accuracy-based gates, time-based evaluation splits, and
   drift adaptations other than amount scaling are out of scope.

@@ -2,7 +2,6 @@ pipeline {
     agent any
     triggers {
         githubPush()
-        pollSCM('H/2 * * * *')
     }
     environment {
         MLFLOW_TRACKING_URI = 'http://modelguard-mlflow:5000'

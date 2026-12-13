@@ -60,7 +60,7 @@ the drift step at least an hour before the live demo.
 git commit -am "Demo: update frontend wording" && git push origin main
 ```
 
-* Jenkins starts within two minutes (SCM polling): tests, training, offline
+* Jenkins starts within seconds (GitHub webhook): tests, training, offline
   gate, MLflow registration, image push to Docker Hub, Ansible deploy.
 * Argo goes to 10%, the judge Job compares canary and stable on the same live
   requests, then 50%, then 100%. Grafana shows the second revision appear and

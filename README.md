@@ -21,7 +21,6 @@ Status below was measured on the local installation on **11 December 2026** (Jen
 
 Known limitations and open items:
 
-* **GitHub webhook:** Jenkins is local and not reachable by GitHub, so builds start through SCM polling (about every two minutes). A webhook needs a public HTTPS endpoint for Jenkins.
 * **Helm:** the proposal mentions Helm; manifests are applied by Ansible with `kubectl` instead.
 * **Canary weights** are approximated by pod counts (no service mesh) and there is no separate comparison at 100%.
 * **Earlier history:** builds 6 and 12 were rolled back because their analyses timed out without live traffic (Job condition `DeadlineExceeded`); the continuous generator now prevents this. Build 15 was queued by a false drift alarm caused by a generator population mismatch, fixed in `13f3dd0`.
@@ -43,6 +42,7 @@ For the existing local installation, for example after a reboot. Run from the re
 | Vault unseal | Automatic: the `ModelGuardVault` Jenkins job unseals Vault within 5 minutes |
 | Port-forwards to the browser | **Start them yourself** (step 3) |
 | Demo runner for the frontend's scenario buttons | **Start it yourself** (step 4) |
+| GitHub webhook tunnel (ngrok) | **Start it yourself** (step 5); without it a push does not start a build |
 
 ### 1. Services and cluster
 
@@ -81,7 +81,17 @@ export MLFLOW_TRACKING_URI=http://127.0.0.1:5000
 python -m app.demo_runner
 ```
 
-### 5. Open
+### 5. GitHub webhook tunnel (one terminal, keep it open)
+
+Builds start from a GitHub push webhook; Jenkins does not poll. GitHub reaches the local Jenkins through ngrok:
+
+```bash
+ngrok http 8080 --traffic-policy-file infrastructure/jenkins/github-webhook-tunnel.yml
+```
+
+The traffic policy forwards only `POST /github-webhook/`. Every other path, including the Jenkins UI, API and script console, gets a 404 at ngrok's edge, so Jenkins itself is not exposed. If ngrok gives a new `Forwarding` URL after a restart, update the webhook's Payload URL in the GitHub repository (*Settings → Webhooks*) to `https://<forwarding-url>/github-webhook/`. While the tunnel is down, a push does not start a build: click *Build Now* in Jenkins instead.
+
+### 6. Open
 
 | Service | URL |
 | --- | --- |
@@ -104,10 +114,11 @@ kubectl --context modelguard -n modelguard get secret modelguard-grafana -o json
 * *Cluster status* in the frontend shows the rollout `Healthy`, `TRAFFIC_AMOUNT_MULTIPLIER=1.0`, `TRAFFIC_ANOMALY_RATE=0.0` and the HPA at 10 pods.
 * No Prometheus alert is firing (`ModelGuardCanaryRolledBack` after a bad-release rehearsal is expected).
 * After a drift scenario, the drift job does not retrain again for one hour.
+* The ngrok terminal shows `POST /github-webhook/ 200` for each push, and the webhook's *Recent Deliveries* in GitHub are green.
 
 ## Stop everything
 
-1. Stop the demo runner and each port-forward with Ctrl+C in its terminal (stop the port-forward loop with Ctrl+C twice, or close the terminal). Stopping the runner does not stop a scenario's Jenkins build; let a running release finish, or abort it in Jenkins.
+1. Stop the demo runner, the ngrok tunnel and each port-forward with Ctrl+C in its terminal (stop the port-forward loop with Ctrl+C twice, or close the terminal). Stopping the runner does not stop a scenario's Jenkins build; let a running release finish, or abort it in Jenkins.
 2. Stop the services without deleting their data:
 
 ```bash
@@ -210,9 +221,9 @@ Start the existing Jenkins system service with `sudo systemctl start jenkins` an
 1. Run a persistent MLflow server reachable from Docker containers on the Jenkins agent. Use durable storage for its database and artifacts. `localhost` inside a container refers to the container itself, not the Jenkins host.
 2. Install the Jenkins Pipeline, Git, and GitHub plugins. Give the Jenkins agent Docker access and network access to MLflow. Create a Pipeline job configured as **Pipeline script from SCM**, with this repository and `Jenkinsfile`.
 3. Start the local MLflow service above and run the job once to register its triggers.
-4. In the GitHub repository settings, add a webhook for push events to `https://<public-jenkins-url>/github-webhook/` with content type `application/json`. Jenkins must be reachable by GitHub. Verify webhook delivery and push a commit to the configured branch.
+4. Start the webhook tunnel (*Start everything*, step 5). In the GitHub repository settings, add a webhook: Payload URL `https://<forwarding-url>/github-webhook/`, content type `application/json`, *Just the push event*. GitHub sends a ping; the ngrok terminal shows `POST /github-webhook/ 200`. Push a commit to `main`: the build shows *Started by GitHub push*.
 
-The Jenkinsfile tests, trains, applies the offline gate, registers the model, builds and pushes a release image, deploys it with Ansible, and waits for Argo's decision. It polls GitHub approximately every two minutes as a fallback when a public webhook is unavailable. Configure Jenkins credentials `modelguard-github` for this private GitHub repository, `dockerhub-creds` for Docker Hub, and `modelguard-kubeconfig` as a secret-file kubeconfig restricted to the ModelGuard rollout, drift CronJob, and Vault port forwarding. `infrastructure/k8s/jenkins-access.yaml` defines the corresponding Kubernetes service account and role. The image repository in the Jenkinsfile is `imt2023030/modelguard`; change it if your Docker Hub repository differs. It is private in this installation; provision the `modelguard-registry` image-pull secret from your registry credentials and attach it to the runtime and drift service accounts. Apply the infrastructure and establish a healthy instrumented stable revision before enabling the deployment stage: the Ansible deployment playbook rejects an unhealthy or uninstrumented rollout.
+The Jenkinsfile tests, trains, applies the offline gate, registers the model, builds and pushes a release image, deploys it with Ansible, and waits for Argo's decision. Builds start only from the GitHub push webhook (`githubPush()`); there is no SCM polling. Configure Jenkins credentials `modelguard-github` for this private GitHub repository, `dockerhub-creds` for Docker Hub, and `modelguard-kubeconfig` as a secret-file kubeconfig restricted to the ModelGuard rollout, drift CronJob, and Vault port forwarding. `infrastructure/k8s/jenkins-access.yaml` defines the corresponding Kubernetes service account and role. The image repository in the Jenkinsfile is `imt2023030/modelguard`; change it if your Docker Hub repository differs. It is private in this installation; provision the `modelguard-registry` image-pull secret from your registry credentials and attach it to the runtime and drift service accounts. Apply the infrastructure and establish a healthy instrumented stable revision before enabling the deployment stage: the Ansible deployment playbook rejects an unhealthy or uninstrumented rollout.
 
 Alternatively, for a Linux systemd installation with `JENKINS_HOME=/var/lib/jenkins`, install the supplied job configuration and restart Jenkins:
 
