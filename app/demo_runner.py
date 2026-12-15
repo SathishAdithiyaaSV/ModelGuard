@@ -34,7 +34,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 8765
-DEFAULT_ORIGINS = ("http://127.0.0.1:8000", "http://localhost:8000")
+# The frontend through the port-forward, and through the Minikube NodePort (minikube ip -p modelguard).
+DEFAULT_ORIGINS = ("http://127.0.0.1:8000", "http://localhost:8000", "http://192.168.58.2:30080")
 HEADER = "X-ModelGuard-Demo"
 MAX_LINES = 20000
 PYTHON = sys.executable

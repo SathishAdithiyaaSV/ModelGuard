@@ -85,3 +85,8 @@ def test_one_traffic_scenario_at_a_time_and_stop():
     listing = {item["id"]: item for item in test_client.get("/api/scenarios").json()}
     assert listing["sleep"]["run"]["running"] is False
     assert listing["echo"]["command"].endswith(" -c 'print('\"'\"'hello'\"'\"'); print('\"'\"'world'\"'\"')'")
+
+
+def test_nodeport_frontend_origin_is_allowed():
+    from app import demo_runner
+    assert "http://192.168.58.2:30080" in demo_runner.DEFAULT_ORIGINS

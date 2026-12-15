@@ -4,11 +4,16 @@ metadata:
   name: modelguard
   namespace: modelguard
 spec:
+  # NodePort: the browser reaches the app through the node (http://<minikube ip>:30080),
+  # so kube-proxy sends every new connection to a ready pod and refreshes keep working
+  # while a release replaces pods. A kubectl port-forward is pinned to one pod instead.
+  type: NodePort
   selector:
     app: modelguard
   ports:
     - port: 80
       targetPort: 8000
+      nodePort: 30080
 ---
 apiVersion: v1
 kind: Service

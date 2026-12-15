@@ -31,7 +31,8 @@ Open these in browser tabs, each from its own terminal:
 
 | Tab | Command | URL |
 | --- | --- | --- |
-| API and frontend | `while true; do kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80; sleep 1; done` | http://127.0.0.1:8000/ |
+| API and frontend | `while true; do kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80; sleep 1; done` | http://127.0.0.1:8000/ (scenario buttons) |
+| Frontend for showing releases | none (NodePort) | http://192.168.58.2:30080/ — refreshing never fails while pods are replaced |
 | Grafana | `kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000` | http://127.0.0.1:3000/ (dashboards *ModelGuard serving* and *ModelGuard delivery*) |
 | Prometheus alerts | `kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090` | http://127.0.0.1:9090/alerts |
 | Kibana | `kubectl --context modelguard -n modelguard port-forward svc/modelguard-kibana 5601:5601` | http://127.0.0.1:5601/ (dashboard *ModelGuard prediction logs*) |

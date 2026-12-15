@@ -66,7 +66,8 @@ Wait 5 minutes after a cluster restart before running the bad-release or drift s
 ### 3. Port-forwards (one terminal each, keep them open)
 
 ```bash
-# API and frontend; the loop reconnects when a release replaces the pod
+# Frontend for the scenario buttons; the loop reconnects when a release replaces the pod.
+# To show releases, open the NodePort URL instead (step 6): it needs no port-forward.
 while true; do kubectl --context modelguard -n modelguard port-forward svc/modelguard 8000:80; sleep 1; done
 kubectl --context modelguard -n modelguard port-forward svc/modelguard-grafana 3000:3000
 kubectl --context modelguard -n modelguard port-forward svc/modelguard-prometheus 9090:9090
@@ -96,6 +97,7 @@ The traffic policy forwards only `POST /github-webhook/`. Every other path, incl
 | Service | URL |
 | --- | --- |
 | Frontend with scenario buttons | http://127.0.0.1:8000/ |
+| Frontend through the NodePort, seamless during releases | http://192.168.58.2:30080/ (`minikube ip -p modelguard`, port 30080) |
 | Jenkins | http://localhost:8080/job/ModelGuard/ |
 | MLflow | http://localhost:5000/ |
 | Grafana (user `admin`) | http://127.0.0.1:3000/ |
@@ -167,7 +169,7 @@ python -m app.train
 uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/` for the demonstration frontend, or `http://127.0.0.1:8000/docs` for the API explorer. The frontend submits transactions to the live prediction API and links to the local dashboards; start the services and port-forwards described below for those links to work. A running Kubernetes release needs a new image and successful rollout before it serves frontend changes. `GET /health` is a lightweight readiness check.
+The `modelguard` Service is a NodePort (30080), so the frontend is also served at `http://$(minikube ip -p modelguard):30080/` without any port-forward. Kubernetes sends each new connection to a ready pod, so refreshing keeps working while a release replaces pods; a `kubectl port-forward` is pinned to one pod and drops when that pod is removed. The demo runner accepts requests from both addresses, but Chrome may ask for local-network permission when the NodePort page calls the runner, so use `http://127.0.0.1:8000/` for the scenario buttons. Open `http://127.0.0.1:8000/` for the demonstration frontend, or `http://127.0.0.1:8000/docs` for the API explorer. The frontend submits transactions to the live prediction API and links to the local dashboards; start the services and port-forwards described below for those links to work. A running Kubernetes release needs a new image and successful rollout before it serves frontend changes. `GET /health` is a lightweight readiness check.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/predict -H 'content-type: application/json' -d '{
