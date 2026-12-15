@@ -42,6 +42,12 @@ spec:
               port: 8000
             initialDelaySeconds: 10
             periodSeconds: 10
+          lifecycle:
+            # Keep serving for a few seconds after termination starts, while the pod is
+            # removed from the Service endpoints, so no connection reaches a stopped pod.
+            preStop:
+              exec:
+                command: ["sleep", "10"]
           resources:
             requests:
               cpu: 100m
