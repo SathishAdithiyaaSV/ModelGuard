@@ -64,13 +64,45 @@ so the judge compares behaviour, not accuracy. At 10% and 50% the analysis Job
 waits for at least 30 new live requests, replays exactly those requests to the
 stable and canary Services, and checks:
 
-| Check | Passes if | Catches |
+| Check | Fails if (effect size **and** paired test) | Catches |
 | --- | --- | --- |
-| Error rate | canary ≤ 5% | crashes, bad-input handling |
-| p95 latency | canary ≤ 2 × stable (or ≤ 5 ms) | models too heavy for real load |
-| Flag rate | within 15 percentage points of stable | flagging far too much or too little |
-| Score distribution | two-sample KS on scores rounded to 0.01, p ≥ 0.01 | wild changes in behaviour |
-| Minimum requests | ≥ 30 successful pairs, else keep collecting | decisions from tiny samples |
+| Error rate | canary error rate ≥ 2 points above stable **and** exact McNemar p < 0.05 (one-sided); immediately above 25% | crashes, bad-input handling |
+| Latency | canary median ≥ 1.5 × stable and ≥ 5 ms slower **and** Wilcoxon signed-rank p < 0.01 (one-sided) | models too heavy for real load |
+| Flag rate | flagged share differs by > 15 points **and** exact McNemar p < 0.05 (two-sided) | flagging far too much or too little |
+| Score distribution | two-sample KS on scores rounded to 0.01, p < 0.01 | wild changes in behaviour |
+| Minimum requests | fewer than 30 successful pairs: keep collecting | decisions from tiny samples |
+
+Every request is answered by both revisions, so the error, latency and flag
+checks use *paired* tests. McNemar's test looks only at the requests on which
+the two revisions disagree (one failed, the other did not): if they were equally
+good each disagreement would go either way with probability ½, so the exact
+binomial probability of the observed split is the p-value. A request both
+revisions fail is bad input and is not counted against the canary. The
+Wilcoxon signed-rank test ranks per-request latency differences, so one slow
+outlier cannot decide the result, as it can for a p95 over 30 requests. A
+check fails only when the difference is large enough to matter *and*
+significant, the same rule the drift check uses: with many requests, trivial
+differences become significant. A large difference that is not yet significant
+is inconclusive and the judge keeps collecting requests, bounded by the
+analysis deadline. An earlier version used fixed limits (canary errors ≤ 5%,
+p95 ≤ 2 × stable, flag rate within 15 points); the measurements in sections
+5–7 were taken with it.
+
+**Validation of the statistical judge (13 December 2026).** On a fresh local
+installation, seven candidates went through `deploy.yml` and `release_wait`
+exactly as in the pipeline; every verdict is in `docs/judge-validation.json`:
+
+| Candidate | Traffic | Outcome | Judge evidence |
+| --- | --- | --- | --- |
+| Standard model, three times | normal | promoted 3 of 3 (154 s each) | latency p 0.26–0.96, no errors, KS p ≥ 0.82 |
+| Amount-adapted model (×4) | amounts ×4 | promoted | latency p 0.08 and 0.95, KS p 0.49 and 0.66 |
+| Brittle model, three times | 30% unseen patterns | rolled back at 10%, 3 of 3 | canary errors 20%, 18%, 16% vs stable 0%; McNemar p 0.001, 0.002, 0.004 |
+
+Each brittle candidate was detected 51 s after deployment and restored at 61 s;
+it served 26/283, 24/280 and 24/306 predictions (8–9%). Its error rate was
+below the 25% ceiling every time, so the McNemar test, not the ceiling, made
+the decision. The latency failure and the inconclusive path are covered by
+unit tests only.
 
 Rounding to 0.01 was added after measurement: most scores are near zero and KS
 is rank-based, so a retrained model that moves every score from 0.001 to 0.002
