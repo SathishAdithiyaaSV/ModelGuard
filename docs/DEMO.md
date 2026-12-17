@@ -43,8 +43,8 @@ A port-forward stays bound to one pod and stops when a release replaces it; the
 loop on the API tab reconnects, so refresh the page after a promotion.
 
 Check that no alert is firing except possibly `ModelGuardCanaryRolledBack` from
-a rehearsal. The drift job has a one-hour cooldown after it triggers; rehearse
-the drift step at least an hour before the live demo.
+a rehearsal. The drift job checks every two minutes and has no cooldown; it only
+waits while another Jenkins build is queued or running.
 
 ## 1. Baseline (1 minute)
 
@@ -86,13 +86,13 @@ python -m app.scenario bad
 python -m app.scenario normal
 ```
 
-## 4. Drift (2 minutes, plus up to 5 minutes for the next scheduled check)
+## 4. Drift (2 minutes, plus up to 2 minutes for the next scheduled check)
 
 ```bash
 python -m app.scenario drift
 ```
 
-* Transaction amounts shift eightfold. At the next five-minute check the drift
+* Transaction amounts shift eightfold. At the next two-minute check the drift
   job finds KS ≈ 0.6 on amounts; `ModelGuardDriftDetected` fires and Jenkins is
   queued with an amount-adaptation parameter.
 * The retrained model goes through exactly the same canary gate and is promoted.

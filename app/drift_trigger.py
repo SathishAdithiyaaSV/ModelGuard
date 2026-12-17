@@ -38,6 +38,19 @@ def require_queued(response: httpx.Response, what: str = "build") -> str:
     raise RuntimeError(f"Jenkins did not accept the {what}: HTTP {response.status_code} {location}".rstrip())
 
 
+def jenkins_busy(url: str, user: str, token: str) -> bool:
+    """True while a ModelGuard build is queued or running.
+
+    Drift stays visible until a retrained model is promoted, so without this check
+    every scheduled run would queue another retrain while the first one builds.
+    """
+    response = httpx.get(url.rstrip("/") + "/job/ModelGuard/api/json", params={"tree": "inQueue,lastBuild[building]"},
+                         auth=(user, token), timeout=10)
+    response.raise_for_status()
+    job = response.json()
+    return bool(job.get("inQueue")) or bool((job.get("lastBuild") or {}).get("building"))
+
+
 def suggested_multiplier(baseline: pd.DataFrame, current: pd.DataFrame) -> float:
     baseline_median = float(baseline["TX_AMOUNT"].median())
     current_median = float(current["TX_AMOUNT"].median())
@@ -54,7 +67,7 @@ def run(database: str, *args, **kwargs) -> dict:
 
 
 def _run(database: str, baseline_path: str, url: str, user: str, token: str, baseline_multiplier: float = 1.0,
-        window_seconds: int = 3600, cooldown_seconds: int = 3600) -> dict:
+        window_seconds: int = 3600) -> dict:
     now = time.time()
     samples = recent(database, since=now - window_seconds, limit=1000)
     baseline = pd.read_csv(baseline_path)
@@ -62,11 +75,11 @@ def _run(database: str, baseline_path: str, url: str, user: str, token: str, bas
     result = compare(baseline, current)
     if result["result"] != "drift":
         return result
+    if jenkins_busy(url, user, token):
+        return {"result": "pending", "reason": "a ModelGuard build is already queued or running",
+                "features": result["features"]}
     with connect(database) as db:
         db.execute("CREATE TABLE IF NOT EXISTS drift_triggers (timestamp REAL NOT NULL)")
-        last = db.execute("SELECT MAX(timestamp) FROM drift_triggers").fetchone()[0]
-        if last is not None and now - last < cooldown_seconds:
-            return {"result": "cooldown", "last_trigger": last, "features": result["features"]}
         multiplier = max(0.25, min(4.0, baseline_multiplier * suggested_multiplier(baseline, current)))
         endpoint = url.rstrip("/") + "/job/ModelGuard/buildWithParameters"
         response = httpx.post(endpoint, auth=(user, token), data={"AMOUNT_MULTIPLIER": str(multiplier), "DRIFT_DETECTED_AT": str(now)}, timeout=10, follow_redirects=False)

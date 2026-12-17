@@ -53,7 +53,7 @@ SCENARIOS = {
     "drift": {
         "title": "Data drift",
         "summary": "The traffic generator multiplies transaction amounts by 4. The drift job compares live requests "
-                   "with the training baseline every 5 minutes.",
+                   "with the training baseline every 2 minutes.",
         "expect": "The drift alert fires, Jenkins retrains on the shifted data, and the new model passes the same "
                   "canary gate. The next drift check is stable.",
         "minutes": "10-15",

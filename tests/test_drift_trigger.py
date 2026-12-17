@@ -5,7 +5,7 @@ from app.features import FEATURE_COLUMNS
 from app.observations import record
 
 
-def test_drift_queues_one_retraining_then_respects_cooldown(tmp_path, monkeypatch):
+def test_drift_waits_for_a_running_build_but_has_no_time_freeze(tmp_path, monkeypatch):
     baseline = pd.DataFrame({column: [1.0] * 100 for column in FEATURE_COLUMNS})
     baseline_path = tmp_path / "baseline.csv"
     baseline.to_csv(baseline_path, index=False)
@@ -16,6 +16,7 @@ def test_drift_queues_one_retraining_then_respects_cooldown(tmp_path, monkeypatc
     for _ in range(100):
         record(database, payload)
     calls = []
+    jenkins = {"inQueue": False, "lastBuild": {"building": False}}
 
     class Response:
         status_code = 201
@@ -23,17 +24,38 @@ def test_drift_queues_one_retraining_then_respects_cooldown(tmp_path, monkeypatc
         def raise_for_status(self):
             pass
 
+    class JobResponse:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return jenkins
+
     def post(url, **kwargs):
         calls.append((url, kwargs["data"]))
+        jenkins["inQueue"] = True
         return Response()
 
+    def get(url, **kwargs):
+        assert url == "http://jenkins/job/ModelGuard/api/json"
+        assert kwargs["auth"] == ("user", "token")
+        return JobResponse()
+
     monkeypatch.setattr("app.drift_trigger.httpx.post", post)
+    monkeypatch.setattr("app.drift_trigger.httpx.get", get)
     first = run(database, str(baseline_path), "http://jenkins", "user", "token")
-    second = run(database, str(baseline_path), "http://jenkins", "user", "token")
     assert first["result"] == "triggered"
     assert first["amount_multiplier"] == 4.0
-    assert second["result"] == "cooldown"
+
+    # The retrain is queued, then running: later checks do not queue duplicates.
+    assert run(database, str(baseline_path), "http://jenkins", "user", "token")["result"] == "pending"
+    jenkins.update(inQueue=False, lastBuild={"building": True})
+    assert run(database, str(baseline_path), "http://jenkins", "user", "token")["result"] == "pending"
     assert len(calls) == 1
+
+    # As soon as that build has finished, drift that remains retrains again at once.
+    jenkins.update(lastBuild={"building": False})
+    assert run(database, str(baseline_path), "http://jenkins", "user", "token")["result"] == "triggered"
+    assert len(calls) == 2
 
 
 def test_vault_kubernetes_auth_reads_only_expected_secret(tmp_path, monkeypatch):

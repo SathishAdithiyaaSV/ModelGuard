@@ -59,7 +59,7 @@ def release_stats(path: str, version: str, since: float, until: float | None = N
 
 def record_drift_check(path: str, result: dict) -> None:
     statistics = [feature["statistic"] for feature in result.get("features", {}).values()]
-    drifted = int(result.get("result") in {"drift", "triggered", "cooldown"})
+    drifted = int(result.get("result") in {"drift", "triggered", "pending"})
     with connect(path) as db:
         db.execute("INSERT INTO drift_checks (timestamp, result, drifted, max_statistic) VALUES (?, ?, ?, ?)",
                    (time.time(), result.get("result", "unknown"), drifted, max(statistics) if statistics else None))

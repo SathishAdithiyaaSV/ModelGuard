@@ -116,14 +116,15 @@ by pod counts (no service mesh), and there is no separate comparison at 100%.
 
 ## 4. Drift and the closed loop
 
-Every five minutes a CronJob compares the latest 1,000 live requests (last hour)
+Every two minutes a CronJob compares the latest 1,000 live requests (last hour)
 with the training baseline on amount, channel and two geographic distances. A
 feature drifts if its Bonferroni-adjusted KS p-value is below 0.01 and the
 statistic is at least 0.15. The result is stored for Prometheus
 (`modelguard_drift_detected` → alert `ModelGuardDriftDetected`). On drift the job
 authenticates to Vault, reads the Jenkins credential and queues the same
-pipeline with an amount-adaptation parameter (median shift, capped at ×4); a
-one-hour cooldown prevents repeated triggers. The retrained model goes through
+pipeline with an amount-adaptation parameter (median shift, capped at ×4). It
+queues nothing while a ModelGuard build is already queued or running, so the
+same drift is not retrained twice; there is no time-based cooldown. The retrained model goes through
 the same offline gate and canary. Nothing skips the gate.
 
 ## 5. Scenarios

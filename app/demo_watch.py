@@ -17,7 +17,6 @@ from pathlib import Path
 
 NAMESPACE = "modelguard"
 JENKINS_JOB = "ModelGuard"
-DRIFT_COOLDOWN_SECONDS = 3600
 # Jenkins stores console notes inline as hidden ANSI-wrapped blobs.
 CONSOLE_NOTE = re.compile(r"\x1b\[8mha:.*?\x1b\[0m")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -175,6 +174,7 @@ class ReleaseWatch:
         self.last_rollout = None
         self.runs: dict[str, str] = {}
         self.drift_jobs: set[str] = set()
+        self.drift_pending_reported = False
 
     def rollout(self) -> dict:
         rollout = kubectl_json(self.context, "get", "rollout", "modelguard")
@@ -227,12 +227,12 @@ class ReleaseWatch:
 
 def follow(context: str, expect: str, started: float, after_build: int, timeout: int,
            drift: bool = False, jenkins_home: Path | None = None, interval: float = 3.0) -> int:
-    """Follow one release to its end. Exit status: 0 expected outcome, 1 other outcome, 2 timeout, 3 drift cooldown."""
+    """Follow one release to its end. Exit status: 0 expected outcome, 1 other outcome, 2 timeout."""
     home = jenkins_home or Path(os.getenv("JENKINS_HOME", "/var/lib/jenkins"))
     watch = ReleaseWatch(context, started, after_build, home)
     initial_stable = watch.rollout()["status"].get("stableRS")
     if drift:
-        say("", "# Waiting for the drift CronJob (every 5 minutes) to compare live requests with the training baseline")
+        say("", "# Waiting for the drift CronJob (every 2 minutes) to compare live requests with the training baseline")
     else:
         say("", "# Waiting for Jenkins to pick up the queued build")
     deadline = started + timeout
@@ -240,11 +240,10 @@ def follow(context: str, expect: str, started: float, after_build: int, timeout:
         watch.jenkins_lines()
         if drift and watch.jenkins.build is None:
             result = watch.drift_checks()
-            if result and result.get("result") == "cooldown":
-                ready = clock(float(result["last_trigger"]) + DRIFT_COOLDOWN_SECONDS)
-                say("", f"# Drift is detected, but a retrain was already triggered less than an hour ago. "
-                        f"The drift job will retrain again after {ready}.")
-                return 3
+            if result and result.get("result") == "pending" and not watch.drift_pending_reported:
+                watch.drift_pending_reported = True
+                say("", "# Drift is detected, but another Jenkins build is queued or running. "
+                        "The drift job retrains at its first check after that build finishes.")
         rollout = watch.rollout()
         watch.analysis()
         if watch.jenkins.result:
